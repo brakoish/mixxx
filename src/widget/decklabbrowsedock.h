@@ -6,7 +6,8 @@
 // at 200 px) replaces the mini strips under Browse and the LOAD buttons of
 // the right pane. Each tile shows the deck's colour bar and badge, a state
 // word (EMPTY, CUED, PAUSED, ON AIR in a live-red outline), the title, key,
-// BPM and remaining time. With a track highlighted, every loadable tile shows
+// BPM and remaining time (r8-browse-fix: key and BPM on row one, by the
+// time left; the title alone on row two). With a track highlighted, every loadable tile shows
 // LOAD and says what it replaces; an on-air tile refuses in place.
 //
 // The tiles keep the LOAD buttons' names (decklab-load-N), text ("Load N"),
@@ -73,6 +74,26 @@ class DeckLabDockTile : public DeckLabActionButton {
     // End-of-track warning blink of the remaining time.
     void setFlash(bool flash);
     void pinHeight(int height);
+
+    // r8-browse-fix: where row one puts its parts, exactly as painted (a
+    // deck tile). Key and BPM sit on row one, just left of the time left
+    // (or of LOAD on a tile ready to load); a narrow tile shows key and
+    // BPM, else the key, else neither, and never drops the state word or
+    // the time for them.
+    struct RowOne {
+        bool ready = false;      // LOAD shows
+        int top = 0;             // row one's top
+        int baseline = 0;        // the time's baseline, key · BPM's too
+        QRectF badge;            // the deck number
+        QRectF word;             // the state word, ON AIR's outline, or LOAD in their place
+        bool loadInWord = false; // LOAD took the state word's place
+        QRect meta;              // key · BPM; null when nothing fits
+        QString metaText;        // "8A · 122.0", "8A" or ""
+        QRect time;              // the time left; null when ready, unknown or no room
+        QRect load;              // LOAD on row one of a narrow ready tile
+        QRectF pill;             // LOAD's 44 px pill on a wide ready tile
+    };
+    RowOne rowOne() const;
 
   protected:
     void paintEvent(QPaintEvent* event) override;

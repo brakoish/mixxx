@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace decklab {
 
@@ -171,12 +172,102 @@ void DeckLabDockTile::paintAction(QPainter& painter) {
     }
 }
 
-void DeckLabDockTile::paintDeck(QPainter& painter) {
+DeckLabDockTile::RowOne DeckLabDockTile::rowOne() const {
+    // r8-browse-fix: row one carries what the DJ reads while the music
+    // plays: the badge and state word on the left, the time left on the
+    // right and key · BPM just left of it, in white at nearly the time's
+    // size. A tile ready to load keeps key · BPM left of LOAD where it fits.
+    // On a narrow tile (four decks, ~195 px) the state word (ON AIR) and the
+    // time come first; then key · BPM if it fits, else the key alone (a few
+    // characters, and the one fact sync cannot fix), else nothing. Row two
+    // keeps the title (or what a load replaces) at its full width.
+    RowOne out;
     const DockDeck& state = m_state;
     const bool onAir = tone() == Tone::OnAir || (state.loaded && state.playing);
     const DockWord word = onAir ? DockWord::OnAir : dockWord(state);
     const bool ready = m_loadReady && isEnabled() && !onAir;
     const bool compact = width() < 240;
+    const bool tall = height() >= 60;
+    const int left = 14;
+    const int right = width() - 10;
+    const int top = tall ? 8 : 5;
+    const int rowHeight = 22;
+    out.ready = ready;
+    out.top = top;
+    out.badge = QRectF(left, top + 1, 22, 20);
+    int x = static_cast<int>(out.badge.right()) + 8;
+
+    const QFontMetrics wordMetrics(labelFont(font()));
+    const int wordWidth = wordMetrics.horizontalAdvance(dockWordText(word));
+    const QString loadText = translate("Load").toUpper();
+    const int loadWidth = QFontMetrics(strongFont(font())).horizontalAdvance(loadText);
+    // A narrow tile ready to load says LOAD instead of its state word when
+    // both do not fit; the second line still says what it replaces.
+    out.loadInWord = ready && compact && x + wordWidth + 10 + loadWidth + 14 > right;
+    if (out.loadInWord) {
+        out.word = QRectF(x, top, loadWidth + 1, rowHeight);
+        x += loadWidth + 18;
+    } else if (word == DockWord::OnAir) {
+        // Only ON AIR uses live red, as an outline.
+        out.word = QRectF(x, top + 1, wordWidth + 12, 20);
+        x = static_cast<int>(out.word.right()) + 8;
+    } else {
+        out.word = QRectF(x, top, wordWidth + 2, rowHeight);
+        x += wordWidth + 10;
+    }
+
+    // The right end of row one: the time left, or LOAD.
+    const QFontMetrics timeMetrics(numberFont(font(), tall ? 18 : 16));
+    const QRect line(0, top - 1, width(), rowHeight + 2);
+    out.baseline = line.top() + (line.height() + timeMetrics.ascent() - timeMetrics.descent()) / 2;
+    int metaRight = right;
+    if (ready && !compact) {
+        // LOAD across the tile's right side: a 44 px white-outlined target.
+        out.pill = QRectF(right - 100, (height() - 44) / 2.0, 100, 44);
+        metaRight = static_cast<int>(out.pill.left()) - 10;
+    } else if (ready && !out.loadInWord) {
+        // Narrow tiles: LOAD replaces the time on row one.
+        if (right - 14 - loadWidth >= x) {
+            out.load = QRect(right - 14 - loadWidth, top, loadWidth + 1, rowHeight);
+            metaRight = out.load.left() - 10;
+        }
+    } else if (!ready && !state.remaining.isEmpty()) {
+        const int timeWidth = timeMetrics.horizontalAdvance(state.remaining);
+        if (right - timeWidth >= x) {
+            out.time = QRect(right - timeWidth, top - 1, timeWidth + 1, rowHeight + 2);
+            metaRight = out.time.left() - 10;
+        }
+    }
+
+    // Key · BPM, right next to (left of) the time or LOAD.
+    if (state.loaded) {
+        QStringList candidates;
+        if (!state.key.isEmpty() && !state.bpm.isEmpty()) {
+            candidates << state.key + QStringLiteral(" · ") + state.bpm << state.key;
+        } else if (!state.key.isEmpty()) {
+            candidates << state.key;
+        } else if (!state.bpm.isEmpty()) {
+            candidates << state.bpm;
+        }
+        const QFontMetrics metaMetrics(numberFont(font(), tall ? 16 : 15));
+        for (const QString& text : std::as_const(candidates)) {
+            const int metaWidth = metaMetrics.horizontalAdvance(text);
+            if (metaRight - metaWidth >= x) {
+                out.meta = QRect(metaRight - metaWidth, top - 1, metaWidth + 1, rowHeight + 2);
+                out.metaText = text;
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+void DeckLabDockTile::paintDeck(QPainter& painter) {
+    const DockDeck& state = m_state;
+    const RowOne one = rowOne();
+    const bool onAir = tone() == Tone::OnAir || (state.loaded && state.playing);
+    const DockWord word = onAir ? DockWord::OnAir : dockWord(state);
+    const bool ready = one.ready;
     const QColor deckColor = deckLabDeckColor(deck());
 
     // Frame: line outline; ready to load = raised fill (B-29); a refused tap
@@ -201,55 +292,40 @@ void DeckLabDockTile::paintDeck(QPainter& painter) {
     const bool tall = height() >= 60;
     const int left = 14;
     const int right = width() - 10;
-    const int rowOne = tall ? 8 : 5;
     const int rowHeight = 22;
     const int rowTwo = height() - (tall ? 28 : 25);
 
-    // Row one: badge, state word, and the remaining time (or LOAD).
-    const QRectF badge(left, rowOne + 1, 22, 20);
+    // Row one: badge, state word (or LOAD), key · BPM, and the time left (or LOAD).
     painter.setBrush(deckColor);
-    painter.drawRoundedRect(badge, 3, 3);
+    painter.drawRoundedRect(one.badge, 3, 3);
     painter.setFont(numberFont(font(), 15));
     painter.setPen(colors::ground);
-    painter.drawText(badge, Qt::AlignCenter, QString::number(deck()));
-    int x = static_cast<int>(badge.right()) + 8;
+    painter.drawText(one.badge, Qt::AlignCenter, QString::number(deck()));
 
-    const QFont wordFont = labelFont(font());
-    const QFontMetrics wordMetrics(wordFont);
-    const QString wordText = dockWordText(word);
-    const int wordWidth = wordMetrics.horizontalAdvance(wordText);
     const QFont loadFont = strongFont(font());
     const QString loadText = translate("Load").toUpper();
     const int loadWidth = QFontMetrics(loadFont).horizontalAdvance(loadText);
-    // A narrow tile ready to load says LOAD instead of its state word when
-    // both do not fit; the second line still says what it replaces.
-    const bool loadInsteadOfWord = ready && compact && x + wordWidth + 10 + loadWidth + 14 > right;
-    painter.setFont(wordFont);
-    if (loadInsteadOfWord) {
+    if (one.loadInWord) {
         painter.setFont(loadFont);
         painter.setPen(colors::ink);
-        painter.drawText(QRect(x, rowOne, loadWidth + 1, rowHeight), Qt::AlignLeft | Qt::AlignVCenter, loadText);
-        paintGlyph(painter, QRectF(x + loadWidth + 3, rowOne + 5, 12, 12), Glyph::Chevron, colors::ink);
-        x += loadWidth + 18;
+        painter.drawText(one.word, Qt::AlignLeft | Qt::AlignVCenter, loadText);
+        paintGlyph(painter, QRectF(one.word.left() + loadWidth + 3, one.top + 5, 12, 12), Glyph::Chevron, colors::ink);
     } else if (word == DockWord::OnAir) {
-        // Only ON AIR uses live red, as an outline.
-        const QRectF box(x, rowOne + 1, wordWidth + 12, 20);
+        painter.setFont(labelFont(font()));
         painter.setPen(QPen(colors::onAir, 1.5));
         painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(box.adjusted(0.75, 0.75, -0.75, -0.75), 3, 3);
+        painter.drawRoundedRect(one.word.adjusted(0.75, 0.75, -0.75, -0.75), 3, 3);
         painter.setPen(colors::onAir);
-        painter.drawText(box, Qt::AlignCenter, wordText);
-        x = static_cast<int>(box.right()) + 8;
+        painter.drawText(one.word, Qt::AlignCenter, dockWordText(word));
     } else {
+        painter.setFont(labelFont(font()));
         painter.setPen(colors::ink);
-        painter.drawText(QRect(x, rowOne, wordWidth + 2, rowHeight), Qt::AlignLeft | Qt::AlignVCenter, wordText);
-        x += wordWidth + 10;
+        painter.drawText(one.word, Qt::AlignLeft | Qt::AlignVCenter, dockWordText(word));
     }
 
     int lineRight = right;
-    if (ready && !compact) {
-        // LOAD across the tile's right side: a 44 px white-outlined target.
-        const QRectF pill(right - 100, (height() - 44) / 2.0, 100, 44);
+    if (!one.pill.isNull()) {
+        const QRectF& pill = one.pill;
         painter.setPen(QPen(colors::ink, 2));
         painter.setBrush(isDown() ? colors::ink : colors::ground);
         painter.drawRoundedRect(pill.adjusted(1, 1, -1, -1), 3, 3);
@@ -261,31 +337,27 @@ void DeckLabDockTile::paintDeck(QPainter& painter) {
         paintGlyph(painter, QRectF(blockLeft + loadWidth + 6, pill.center().y() - 6, 12, 12), Glyph::Chevron,
                 isDown() ? colors::ground : colors::ink);
         lineRight = static_cast<int>(pill.left()) - 10;
-    } else if (ready && !loadInsteadOfWord) {
-        // Narrow tiles: LOAD replaces the time on row one.
-        if (right - 14 - loadWidth >= x) {
-            painter.setFont(loadFont);
-            painter.setPen(colors::ink);
-            painter.drawText(QRect(right - 14 - loadWidth, rowOne, loadWidth + 1, rowHeight), Qt::AlignLeft | Qt::AlignVCenter,
-                    loadText);
-            paintGlyph(painter, QRectF(right - 11, rowOne + 5, 12, 12), Glyph::Chevron, colors::ink);
-        }
-    } else if (ready) {
-        // LOAD is already on row one, in place of the state word.
-    } else if (!state.remaining.isEmpty()) {
-        const QFont timeFont = numberFont(font(), tall ? 18 : 16);
-        const QFontMetrics timeMetrics(timeFont);
-        const int timeWidth = timeMetrics.horizontalAdvance(state.remaining);
-        if (right - timeWidth >= x) {
-            painter.setFont(timeFont);
-            // The end-of-track warning blinks the time in live red.
-            painter.setPen(state.endWarning && m_flash ? colors::onAir : colors::ink);
-            painter.drawText(QRect(right - timeWidth, rowOne - 1, timeWidth + 1, rowHeight + 2), Qt::AlignRight | Qt::AlignVCenter,
-                    state.remaining);
-        }
+    } else if (!one.load.isNull()) {
+        painter.setFont(loadFont);
+        painter.setPen(colors::ink);
+        painter.drawText(one.load, Qt::AlignLeft | Qt::AlignVCenter, loadText);
+        paintGlyph(painter, QRectF(right - 11, one.top + 5, 12, 12), Glyph::Chevron, colors::ink);
+    } else if (!one.time.isNull()) {
+        painter.setFont(numberFont(font(), tall ? 18 : 16));
+        // The end-of-track warning blinks the time in live red.
+        painter.setPen(state.endWarning && m_flash ? colors::onAir : colors::ink);
+        painter.drawText(QPoint(one.time.left(), one.baseline), state.remaining);
+    }
+    if (!one.meta.isNull()) {
+        // Key and BPM in white, never in a key colour that could read as
+        // live red, on the time's baseline.
+        painter.setFont(numberFont(font(), tall ? 16 : 15));
+        painter.setPen(colors::ink);
+        painter.drawText(QPoint(one.meta.left(), one.baseline), one.metaText);
     }
 
-    // Row two: what loading would replace, the refusal, or the track.
+    // Row two: what loading would replace, the refusal, or the title, at
+    // the tile's full width (key and BPM moved up to row one).
     const int lineLeft = left;
     const int lineWidth = std::max(0, lineRight - lineLeft);
     const QFont lineFont = secondaryFont(font());
@@ -307,33 +379,12 @@ void DeckLabDockTile::paintDeck(QPainter& painter) {
     if (!state.loaded) {
         return;
     }
-    QStringList facts;
-    if (!state.key.isEmpty()) {
-        facts << state.key;
-    }
-    if (!state.bpm.isEmpty()) {
-        facts << state.bpm;
-    }
-    const QString meta = facts.join(QStringLiteral(" · "));
-    const QFont metaFont = numberFont(font(), 15);
-    const QFontMetrics metaMetrics(metaFont);
-    const int metaWidth = meta.isEmpty() || compact ? 0 : metaMetrics.horizontalAdvance(meta) + 12;
     const QFont titleFontRow = bodyFont(font());
     const QFontMetrics titleMetrics(titleFontRow);
-    const QString title = titleMetrics.elidedText(state.title.isEmpty() ? translate("Untitled") : state.title,
-            Qt::ElideRight,
-            std::max(0, lineWidth - metaWidth));
     painter.setFont(titleFontRow);
     painter.setPen(colors::ink);
-    painter.drawText(QRect(lineLeft, rowTwo, std::max(0, lineWidth - metaWidth), rowHeight), Qt::AlignLeft | Qt::AlignVCenter, title);
-    if (metaWidth > 0) {
-        // Key in white, never in a key colour that could read as live red.
-        painter.setFont(metaFont);
-        painter.setPen(colors::muted);
-        painter.drawText(QRect(lineLeft + titleMetrics.horizontalAdvance(title) + 12, rowTwo, metaWidth, rowHeight),
-                Qt::AlignLeft | Qt::AlignVCenter,
-                meta);
-    }
+    painter.drawText(QRect(lineLeft, rowTwo, lineWidth, rowHeight), Qt::AlignLeft | Qt::AlignVCenter,
+            titleMetrics.elidedText(state.title.isEmpty() ? translate("Untitled") : state.title, Qt::ElideRight, lineWidth));
 }
 
 DeckLabDeckDock::DeckLabDeckDock(QWidget* parent)
