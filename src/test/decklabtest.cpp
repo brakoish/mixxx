@@ -9435,6 +9435,7 @@ TEST_F(NativeDeckLabRowsTest, TheKnobPressOpensTheInfoPanelAndThenPreviews) {
     EXPECT_EQ(QStringLiteral("Headphones"), infoPreview->detail());
     EXPECT_GE(infoPreview->height(), 44);
     EXPECT_GE(infoPreview->width(), 200);
+    EXPECT_TRUE(infoPreview->textFits());
     EXPECT_GE(infoPreview->geometry().top(), card->geometry().bottom());
     const QRect over(panelInfo->mapTo(panel.get(), QPoint()), panelInfo->size());
     const QRect button(infoPreview->mapTo(panel.get(), QPoint()), infoPreview->size());
@@ -9463,6 +9464,7 @@ TEST_F(NativeDeckLabRowsTest, TheKnobPressOpensTheInfoPanelAndThenPreviews) {
     const ConfigKey play(QStringLiteral("[PreviewDeck1]"), QStringLiteral("play"));
     ControlObject::set(play, 1); settle();
     EXPECT_EQ(QStringLiteral("Another track playing"), infoPreview->detail());
+    EXPECT_TRUE(infoPreview->textFits());
     EXPECT_EQ(QStringLiteral("Preview"), infoPreview->text());
     ControlObject::set(play, 0); settle();
     // Back (the knob's Shift+press, browse_back) closes the panel; the list stays.
@@ -9497,8 +9499,7 @@ TEST_F(NativeDeckLabRowsTest, DockTilesShowKeyAndBpmOnRowOneByTheTimeLeft) {
     loadGenerated(3, 124, mixxx::track::io::key::E_MINOR);
     ProcessBuffer();
     ControlObject::set(ConfigKey("[Channel1]", "play"), 1); ProcessBuffer(); QTest::qWait(150);
-    showRows();
-    table->clearSelection(); settle();
+    panel->openCollection(); settle(); // no track highlighted yet: no LOAD
     const auto tile = [this](int slot) {
         return static_cast<DeckLabDockTile*>(panel->findChild<QPushButton*>(QStringLiteral("decklab-load-%1").arg(slot)));
     };
@@ -9545,6 +9546,7 @@ TEST_F(NativeDeckLabRowsTest, DockTilesShowKeyAndBpmOnRowOneByTheTimeLeft) {
     ASSERT_EQ(decklab::DockWord::Cued, decklab::dockWord(tile2->deckState()));
     ASSERT_FALSE(tile1->deckState().key.isEmpty());
     ASSERT_FALSE(tile1->deckState().remaining.isEmpty());
+    ASSERT_FALSE(tile2->loadReady());
     for (auto* t : {tile1, tile2}) {
         const auto one = checkRowOne(t, QStringLiteral("two decks"));
         EXPECT_FALSE(one.time.isNull()) << "the time left stays";
@@ -9559,10 +9561,12 @@ TEST_F(NativeDeckLabRowsTest, DockTilesShowKeyAndBpmOnRowOneByTheTimeLeft) {
             tile2->render(&painter);
         }
         EXPECT_TRUE(device.texts().contains(QStringLiteral("Generated Tone 128"))) << device.joined().toStdString();
-        EXPECT_TRUE(device.texts().contains(tile2->rowOne().metaText)) << device.joined().toStdString();
+        EXPECT_TRUE(device.joined().contains(tile2->deckState().key)) << device.joined().toStdString();
+        EXPECT_TRUE(device.joined().contains(tile2->deckState().bpm)) << device.joined().toStdString();
     }
     capture(QStringLiteral("r8fix-dock-2deck.png"));
     // A row highlighted: the cued deck shows LOAD; key · BPM stays left of it.
+    showRows();
     table->selectRow(1); settle();
     EXPECT_FALSE(tile1->loadReady()) << "on air";
     ASSERT_TRUE(tile2->loadReady());
@@ -9581,7 +9585,9 @@ TEST_F(NativeDeckLabRowsTest, DockTilesShowKeyAndBpmOnRowOneByTheTimeLeft) {
     EXPECT_LE(tile(1)->width(), 200);
     for (int slot = 1; slot <= 4; ++slot) checkRowOne(tile(slot), QStringLiteral("four decks, ready %1").arg(slot));
     capture(QStringLiteral("r8fix-dock-4deck-ready.png"));
-    table->clearSelection(); settle();
+    // Back on the list level: no track highlighted, no LOAD.
+    panel->browseBack(); settle();
+    ASSERT_FALSE(tile(2)->loadReady());
     for (int slot = 1; slot <= 4; ++slot) {
         const auto one = checkRowOne(tile(slot), QStringLiteral("four decks %1").arg(slot));
         if (tile(slot)->deckState().loaded) {
@@ -9642,18 +9648,25 @@ TEST(DeckLabBrowseTest, NarrowDockTilesDropBpmThenKeyButKeepTheTime) {
     tile->setFlash(true);
     const auto one = tile->rowOne();
     const QImage image = tile->grab().toImage();
-    const auto reddest = [&image](const QRect& area) {
-        int best = 0;
+    // How red an area reads on average (a text's anti-aliased edges may
+    // carry a little colour; live red fills its strokes).
+    const auto redness = [&image](const QRect& area) {
+        double sum = 0;
+        int count = 0;
         for (int y = area.top(); y <= area.bottom(); ++y) {
             for (int x = area.left(); x <= area.right(); ++x) {
                 const QColor c = image.pixelColor(x, y);
-                best = std::max(best, c.red() - std::max(c.green(), c.blue()));
+                sum += std::max(0, c.red() - std::max(c.green(), c.blue()));
+                ++count;
             }
         }
-        return best;
+        return count ? sum / count : 0.0;
     };
-    EXPECT_GT(reddest(one.time.intersected(image.rect())), 80) << "the time blinks red";
-    EXPECT_LT(reddest(one.meta.intersected(image.rect())), 40) << "key and BPM never read as live red";
+    const double time = redness(one.time.intersected(image.rect()));
+    const double meta = redness(one.meta.intersected(image.rect()));
+    EXPECT_GT(time, 15) << "the time blinks red";
+    EXPECT_LT(meta, 6) << "key and BPM never read as live red";
+    EXPECT_GT(time, 3 * meta);
 }
 
 // r8-browse-fix: a folder list's "#" (Downloads and its folders, Samples:
