@@ -28,7 +28,11 @@ QVector<LegendItem> legendItems(LegendLevel level) {
     case LegendLevel::List:
         return {{turn, translate("Choose")}, {press, translate("Open")}, {shiftPress, translate("Back")}};
     case LegendLevel::Tracks:
-        return {{turn, translate("Choose")}, {press, translate("Preview")}, {shiftPress, translate("Back")}};
+        // r8-browse-fix: the press opens the highlighted track's info panel.
+        return {{turn, translate("Choose")}, {press, translate("Info")}, {shiftPress, translate("Back")}};
+    case LegendLevel::TrackInfo:
+        // With the panel open the press previews its track; Back closes it.
+        return {{turn, translate("Choose")}, {press, translate("Preview")}, {shiftPress, translate("Close")}};
     case LegendLevel::Menu:
         // The first item is a filled tag: the menu owns the knob now.
         return {{translate("Menu"), QString()}, {turn, translate("Choose")}, {press, translate("Select")},
@@ -40,6 +44,7 @@ QVector<LegendItem> legendItems(LegendLevel level) {
 QString legendHint(LegendLevel level) {
     switch (level) {
     case LegendLevel::Tracks:
+    case LegendLevel::TrackInfo:
         return translate("Tap a deck to load");
     case LegendLevel::List:
         return translate("Hold back: sources");

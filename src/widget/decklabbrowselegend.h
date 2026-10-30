@@ -4,8 +4,9 @@
 // Deck Lab Browse, round 4 (audit library.md, signature move 4, part 2): the
 // screen says what the browse knob does. A 24 px legend in the Teenage
 // Engineering manner, a key-cap glyph per control and a 14 px uppercase verb,
-// whose verbs follow the level: TURN choose, PRESS open (or preview in a
-// track list), SHIFT+PRESS back. While a menu or dialog really owns the knob
+// whose verbs follow the level: TURN choose, PRESS open (in a track list:
+// the highlighted track's info panel; with the panel open, preview),
+// SHIFT+PRESS back (with the panel open: close it). While a menu or dialog really owns the knob
 // (decklabknob.h) it says MENU; a knob event that went elsewhere, or a Back
 // with nowhere to go, flashes it for 150 ms.
 //
@@ -22,13 +23,14 @@ enum class LegendLevel {
     Home,          // the source home: press opens, Back twice goes to Decks
     HomeBackArmed, // Back was pressed on the home once
     List,          // categories, values, folders, playlists
-    Tracks,        // a track list or "Mixes with deck N": press previews
-    Menu,          // a menu or dialog owns the knob
+    Tracks,        // a track list or "Mixes with deck N": press opens the info panel
+    TrackInfo,     // r8-browse-fix: the info panel is open: press previews, Back closes it
+    Menu,         // a menu or dialog owns the knob
 };
 
 struct LegendItem {
     QString key;  // on the key cap: "TURN", "PRESS", "SHIFT+PRESS"
-    QString verb; // after it: "CHOOSE", "OPEN", "PREVIEW", "BACK"
+    QString verb; // after it: "CHOOSE", "OPEN", "INFO", "PREVIEW", "BACK", "CLOSE"
     bool operator==(const LegendItem&) const = default;
 };
 

@@ -745,6 +745,7 @@ struct DeckLabBrowseState {
     bool rowActionsQueued = false;
     QWidget* info = nullptr;
     DeckLabActionButton* infoClose = nullptr;
+    DeckLabActionButton* infoPreview = nullptr; // r8-browse-fix: the panel's PREVIEW (■ STOP while it plays)
     DeckLabPreviewStrip* previewStrip = nullptr;
     QTimer previewTick;
     QBoxLayout* heading = nullptr; // the header row (History's New set takes EASY MODE's place)
@@ -2439,6 +2440,14 @@ QWidget* WDeckLab::buildBrowse() {
     b.card = new DeckLabTrackCard(b.info);
     b.card->setObjectName(QStringLiteral("decklab-track-card"));
     infoLayout->addWidget(b.card, 1);
+    // r8-browse-fix: PREVIEW under the card, as the old pane had it: the
+    // knob's press opens the panel, then a touch here (or the press again)
+    // previews the track it shows; it reads ■ STOP while that track plays.
+    b.infoPreview = browseButton(b.info, tr("Preview"), QStringLiteral("decklab-info-preview"),
+            tr("Preview the highlighted track in headphones"), decklab::Glyph::Play, 0);
+    b.infoPreview->setDetail(tr("Headphones"));
+    connect(b.infoPreview, &QPushButton::clicked, this, [this] { togglePreview(); });
+    infoLayout->addWidget(b.infoPreview);
     b.info->hide();
     new DeckLabEventHook(m_browseStack, [this](QObject*, QEvent* event) {
         if (event->type() == QEvent::Resize || event->type() == QEvent::Move) placeInfo();
@@ -3452,8 +3461,18 @@ void WDeckLab::browsePress() {
     if (m_page == 2 && m_sampler && m_sampler->knob(decklab::KnobAction::Press, 1)) return; // r4-sampler: pad sheet
     if (m_page != 1) { selectPage(1); return; }
     if (consumeNewSetRelease()) return; // r5-fix-history: a full knob hold's release press
-    // In a track list (r4-browse: or Mixes) the press previews the highlighted track.
-    if (browseTrackLevel()) { togglePreview(); return; }
+    // In a track list (r4-browse: or Mixes): r8-browse-fix: the press opens
+    // the highlighted track's info panel; with it open, the press previews
+    // that track (the panel's PREVIEW). With no row highlighted, or no
+    // panel possible (the search keyboard is up), it previews as before.
+    if (browseTrackLevel()) {
+        if (!infoOpen() && highlightedTrackRow()) {
+            setInfoOpen(true);
+            if (infoOpen()) return;
+        }
+        togglePreview();
+        return;
+    }
     browseEnter();
 }
 void WDeckLab::browseEnter() {
@@ -3541,6 +3560,9 @@ void WDeckLab::browseBack() {
     cancelNewSetKnob(); // r5-fix-history: nor does Back (Shift+press)
     if (m_keyboard && m_keyboard->isVisible()) { setSearchOpen(false); return; }
     if (m_page != 1) { selectPage(1); return; }
+    // r8-browse-fix: Back (Shift+press) closes the info panel first; the
+    // list stays where it is.
+    if (infoOpen()) { setInfoOpen(false); return; }
     if (!m_sidebar) return;
     auto& b = *m_browseState;
     if (m_browseStack->currentIndex() != 0) {
@@ -4341,8 +4363,19 @@ void WDeckLab::refreshPreviewButton() {
     b.preview->setGlyph(same ? decklab::Glyph::Stop : decklab::Glyph::Play);
     b.preview->setTone(same ? Tone::Active : Tone::Neutral);
     b.preview->setAccessibleName(same ? tr("Stop the preview") : tr("Preview the highlighted track in headphones"));
-    b.preview->setEnabled(available &&
-            ((tracks && (b.selectedTrack || listTrackRow() || unresolvedTrackRow().isValid())) || playing)); // r5-fix3-history, r7
+    const bool enabled = available &&
+            ((tracks && (b.selectedTrack || listTrackRow() || unresolvedTrackRow().isValid())) || playing); // r5-fix3-history, r7
+    b.preview->setEnabled(enabled);
+    // r8-browse-fix: the info panel's PREVIEW, as the old pane's: ■ STOP
+    // while the track it shows plays, and what the headphones are doing.
+    if (b.infoPreview) {
+        b.infoPreview->setText(same ? tr("Stop") : tr("Preview"));
+        b.infoPreview->setGlyph(same ? decklab::Glyph::Stop : decklab::Glyph::Play);
+        b.infoPreview->setTone(same ? Tone::Active : Tone::Neutral);
+        b.infoPreview->setDetail(playing ? (same ? tr("Playing in headphones") : tr("Another track playing")) : tr("Headphones"));
+        b.infoPreview->setAccessibleName(same ? tr("Stop the preview") : tr("Preview the highlighted track in headphones"));
+        b.infoPreview->setEnabled(enabled);
+    }
 }
 void WDeckLab::togglePreview() {
     const ConfigKey load(QStringLiteral("[PreviewDeck1]"), QStringLiteral("LoadSelectedTrackAndPlay"));
@@ -6082,7 +6115,9 @@ void WDeckLab::updateKnobLegend() {
     if (!decklab::knobOwner().browse()) {
         level = LegendLevel::Menu; // C-05: a menu or dialog really owns the knob
     } else if (browseTrackLevel()) {
-        level = LegendLevel::Tracks; // C-02: the press previews
+        // C-02; r8-browse-fix: the press opens the info panel, and with the
+        // panel open it previews (Back closes the panel).
+        level = infoOpen() ? LegendLevel::TrackInfo : LegendLevel::Tracks;
     } else if (m_browseStack->currentIndex() == 0 && b.list == DeckLabList::Home) {
         level = m_clock.elapsed() - b.homeBackArmedAt < 2000 ? LegendLevel::HomeBackArmed : LegendLevel::Home;
     }
@@ -7733,6 +7768,20 @@ void WDeckLab::setInfoOpen(bool open) {
         b.rowInfo->setTone(open ? DeckLabActionButton::Tone::Selected : DeckLabActionButton::Tone::Neutral);
         b.rowInfo->setAccessibleName(open ? tr("Close track details") : tr("Track details"));
     }
+    if (open) refreshPreviewButton(); // r8-browse-fix: the panel's PREVIEW
+    updateKnobLegend();                // r8-browse-fix: PRESS previews, Back closes
+}
+bool WDeckLab::infoOpen() const {
+    return m_browseState && m_browseState->info && !m_browseState->info->isHidden();
+}
+bool WDeckLab::highlightedTrackRow() const {
+    // r8-browse-fix: a row the info panel can show: the track table's one
+    // highlighted row, or a History or Mixes track row. Nothing is resolved.
+    if (trackListOnScreen()) {
+        auto* table = m_libraryWidget->getCurrentTrackTableView();
+        return table && table->selectionModel() && table->selectionModel()->selectedRows().size() == 1;
+    }
+    return m_page == 1 && listTrackRow();
 }
 void WDeckLab::placeInfo() {
     if (!m_browseState || !m_browseState->info || !m_browseStack) return;

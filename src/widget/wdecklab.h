@@ -340,6 +340,8 @@ class WDeckLab : public QWidget, public WBaseWidget {
     void placeRowActions();
     bool trackRowsOnScreen() const;
     void setInfoOpen(bool open);
+    bool infoOpen() const;            // r8-browse-fix
+    bool highlightedTrackRow() const; // r8-browse-fix: a row the info panel can show
     void placeInfo();
     void refreshPreviewStrip();
     void tickPreviewStrip();
