@@ -5908,7 +5908,7 @@ TEST_F(NativeDeckLabTest, KnobLegendFollowsTheLevelAndSaysMenu) {
     ASSERT_TRUE(selectRow(QStringLiteral("Library")));
     panel->browsePress(); QCoreApplication::processEvents();
     EXPECT_EQ(LegendLevel::List, legend->level());
-    // In a track list the press previews (C-02).
+    // In a track list (C-02; r8-browse-fix: the press opens the info panel).
     panel->openCollection(); QCoreApplication::processEvents();
     EXPECT_EQ(LegendLevel::Tracks, legend->level());
     // A menu that really owns the knob: MENU, and a redirected turn flashes it (C-05).
@@ -6614,7 +6614,11 @@ TEST(DeckLabBrowseTest, KnobLegendVerbsFollowTheLevelAndFastTurnsAccelerate) {
     };
     EXPECT_EQ((QStringList{"Turn:Choose", "Press:Open", QString::fromUtf8("Shift+Press ×2:Decks")}), verbs(LegendLevel::Home));
     EXPECT_EQ((QStringList{"Turn:Choose", "Press:Open", "Shift+Press:Back"}), verbs(LegendLevel::List));
-    EXPECT_EQ((QStringList{"Turn:Choose", "Press:Preview", "Shift+Press:Back"}), verbs(LegendLevel::Tracks));
+    // r8-browse-fix: in a track list the press opens the info panel; with
+    // the panel open it previews, and Back closes the panel.
+    EXPECT_EQ((QStringList{"Turn:Choose", "Press:Info", "Shift+Press:Back"}), verbs(LegendLevel::Tracks));
+    EXPECT_EQ((QStringList{"Turn:Choose", "Press:Preview", "Shift+Press:Close"}), verbs(LegendLevel::TrackInfo));
+    EXPECT_EQ(QStringLiteral("Tap a deck to load"), decklab::legendHint(LegendLevel::TrackInfo));
     EXPECT_EQ(QStringLiteral("Menu:"), verbs(LegendLevel::Menu).value(0));
     EXPECT_EQ(QStringLiteral("Tap a deck to load"), decklab::legendHint(LegendLevel::Tracks));
     DeckLabKnobLegend legend;
@@ -8764,13 +8768,16 @@ namespace {
 // every resolution is counted. Generated titles, keys and tempos.
 class DeckLabBrowseRows final : public QStandardItemModel, public TrackModel {
   public:
-    DeckLabBrowseRows(const QString& folder, bool cheap)
-            : QStandardItemModel(0, 6),
+    // r8-browse-fix: numbered adds the "#" column (Mixxx's position column).
+    DeckLabBrowseRows(const QString& folder, bool cheap, bool numbered = false)
+            : QStandardItemModel(0, numbered ? 7 : 6),
               TrackModel(QSqlDatabase(), "mixxx.db.model.decklab.browse"),
               cheap(cheap),
               m_folder(folder) {
-        setHorizontalHeaderLabels({QStringLiteral("Title"), QStringLiteral("Artist"), QStringLiteral("Key"),
-                QStringLiteral("BPM"), QStringLiteral("Duration"), QStringLiteral("Cover")});
+        QStringList headers{QStringLiteral("Title"), QStringLiteral("Artist"), QStringLiteral("Key"),
+                QStringLiteral("BPM"), QStringLiteral("Duration"), QStringLiteral("Cover")};
+        if (numbered) headers << QStringLiteral("#");
+        setHorizontalHeaderLabels(headers);
         const QList<std::tuple<QString, QString, double>> rows{
                 {QStringLiteral("Generated Tone A"), QStringLiteral("8A"), 122.0},
                 {QStringLiteral("Generated Tone B"), QStringLiteral("8B"), 124.0},
@@ -8784,8 +8791,14 @@ class DeckLabBrowseRows final : public QStandardItemModel, public TrackModel {
             tempo->setData(bpm, Qt::DisplayRole);
             auto* duration = new QStandardItem();
             duration->setData(QStringLiteral("4:05"), Qt::DisplayRole);
-            appendRow({new QStandardItem(title), new QStandardItem(QStringLiteral("Demo Artist")),
-                    new QStandardItem(key), tempo, duration, new QStandardItem()});
+            QList<QStandardItem*> cells{new QStandardItem(title), new QStandardItem(QStringLiteral("Demo Artist")),
+                    new QStandardItem(key), tempo, duration, new QStandardItem()};
+            if (numbered) {
+                auto* position = new QStandardItem();
+                position->setData(rowCount() + 1, Qt::DisplayRole);
+                cells << position;
+            }
+            appendRow(cells);
         }
     }
     bool cheap;
@@ -8840,12 +8853,12 @@ class DeckLabBrowseRows final : public QStandardItemModel, public TrackModel {
         return false;
     }
     SortColumnId sortColumnIdFromColumnIndex(int index) const override {
-        const std::array<SortColumnId, 6> columns{SortColumnId::Title, SortColumnId::Artist, SortColumnId::Key,
-                SortColumnId::Bpm, SortColumnId::Duration, SortColumnId::CoverArt};
-        return index >= 0 && index < 6 ? columns[index] : SortColumnId::Invalid;
+        const std::array<SortColumnId, 7> columns{SortColumnId::Title, SortColumnId::Artist, SortColumnId::Key,
+                SortColumnId::Bpm, SortColumnId::Duration, SortColumnId::CoverArt, SortColumnId::Position};
+        return index >= 0 && index < columnCount() ? columns[index] : SortColumnId::Invalid;
     }
     int columnIndexFromSortColumnId(SortColumnId column) const override {
-        for (int index = 0; index < 6; ++index) {
+        for (int index = 0; index < columnCount(); ++index) {
             if (sortColumnIdFromColumnIndex(index) == column) return index;
         }
         return -1;
@@ -8909,8 +8922,10 @@ class DeckLabPressCounter {
 // The fixture's Browse over DeckLabBrowseRows, shown as the track list.
 class NativeDeckLabRowsTest : public NativeDeckLabTest {
   protected:
-    WTrackTableView* showRows(bool cheap = true) {
-        rows = new DeckLabBrowseRows(files.path(), cheap);
+    WTrackTableView* showRows(bool cheap = true, bool numbered = false, bool folder = false) {
+        rows = new DeckLabBrowseRows(files.path(), cheap, numbered);
+        // r8-browse-fix: a folder list's "#" is only its row number again.
+        if (folder) rows->setProperty(decklab::kPositionIsRowNumberProperty, true);
         table = new WTrackTableView(library, config(), nullptr, 1.0);
         rows->setParent(table);
         library->registerView(QStringLiteral("decklab-browse-rows"), table);
@@ -8943,7 +8958,9 @@ TEST_F(NativeDeckLabRowsTest, TrackRowsAre36PxWithTheCoverFirstAndTheListFullWid
     EXPECT_FALSE(table->isColumnHidden(cover));
     ASSERT_NE(nullptr, table->itemDelegateForColumn(cover));
     EXPECT_TRUE(table->itemDelegateForColumn(cover)->property("decklabCover").toBool());
-    EXPECT_LE(table->columnWidth(cover), 44);
+    // r8-browse-fix: the column hugs the 28 px thumbnail (no gap after it).
+    EXPECT_GE(table->columnWidth(cover), 30);
+    EXPECT_LE(table->columnWidth(cover), 36);
     for (const auto id : {TrackModel::SortColumnId::Key, TrackModel::SortColumnId::Bpm, TrackModel::SortColumnId::Title,
                  TrackModel::SortColumnId::Artist, TrackModel::SortColumnId::Duration}) {
         EXPECT_FALSE(table->isColumnHidden(rows->columnIndexFromSortColumnId(id))) << static_cast<int>(id);
@@ -9380,4 +9397,335 @@ TEST_F(NativeDeckLabRowsTest, AHeldRowStartsThePreviewAndTheStrip) {
     EXPECT_TRUE(strip->isVisible());
     ControlObject::set(ConfigKey(QStringLiteral("[PreviewDeck1]"), QStringLiteral("play")), 0); settle();
     EXPECT_FALSE(strip->isVisible());
+}
+
+// r8-browse-fix: the knob's PRESS on a track row opens the info panel for
+// the highlighted row (it does not preview); with the panel open, a turn
+// moves the highlight and the panel follows it (nothing is resolved), the
+// press previews that row and the panel's PREVIEW does too; Back
+// (Shift+press) closes the panel and leaves the list where it is. The knob
+// legend says so.
+TEST_F(NativeDeckLabRowsTest, TheKnobPressOpensTheInfoPanelAndThenPreviews) {
+    using decklab::LegendLevel;
+    DeckLabPressCounter previews(ConfigKey(QStringLiteral("[PreviewDeck1]"), QStringLiteral("LoadSelectedTrackAndPlay")));
+    showRows(false); // a rekordbox export's rows: never resolved by the panel
+    panel->setControllerForTesting(true); settle();
+    auto* legend = dynamic_cast<DeckLabKnobLegend*>(panel->findChild<QWidget*>(QStringLiteral("decklab-knob-legend")));
+    ASSERT_NE(nullptr, legend);
+    auto* panelInfo = panel->findChild<QWidget*>(QStringLiteral("decklab-browse-info")); ASSERT_NE(nullptr, panelInfo);
+    auto* card = static_cast<DeckLabTrackCard*>(panel->findChild<QWidget*>(QStringLiteral("decklab-track-card")));
+    ASSERT_NE(nullptr, card);
+    auto* infoPreview = static_cast<DeckLabActionButton*>(panel->findChild<QPushButton*>(QStringLiteral("decklab-info-preview")));
+    ASSERT_NE(nullptr, infoPreview);
+    EXPECT_TRUE(panelInfo->isAncestorOf(infoPreview));
+    table->selectRow(1); settle();
+    EXPECT_FALSE(panelInfo->isVisible());
+    EXPECT_EQ(LegendLevel::Tracks, legend->level());
+    // PRESS: the panel opens on the highlighted row; nothing previews.
+    panel->browsePress(); settle();
+    ASSERT_TRUE(panelInfo->isVisible());
+    EXPECT_EQ(0, previews.presses) << "the press opens the panel; it does not preview";
+    EXPECT_EQ(QStringLiteral("Generated Tone B"), card->title());
+    EXPECT_EQ(LegendLevel::TrackInfo, legend->level());
+    EXPECT_EQ(0, rows->resolved);
+    // The panel's PREVIEW, under the card as the old pane had it.
+    EXPECT_TRUE(infoPreview->isVisible());
+    EXPECT_TRUE(infoPreview->isEnabled());
+    EXPECT_EQ(QStringLiteral("Preview"), infoPreview->text());
+    EXPECT_EQ(QStringLiteral("Headphones"), infoPreview->detail());
+    EXPECT_GE(infoPreview->height(), 44);
+    EXPECT_GE(infoPreview->width(), 200);
+    EXPECT_GE(infoPreview->geometry().top(), card->geometry().bottom());
+    const QRect over(panelInfo->mapTo(panel.get(), QPoint()), panelInfo->size());
+    const QRect button(infoPreview->mapTo(panel.get(), QPoint()), infoPreview->size());
+    EXPECT_TRUE(over.contains(button)) << "PREVIEW is not cut by the panel";
+    // TURN with the panel open: the highlight moves and the panel follows
+    // it, from the row's own columns (nothing resolved, nothing read).
+    numarkTurn(1); settle(); // the controller's turn ([Playlist] SelectTrackKnob)
+    ASSERT_EQ(1, table->selectionModel()->selectedRows().size());
+    EXPECT_EQ(2, table->selectionModel()->selectedRows().first().row());
+    EXPECT_TRUE(panelInfo->isVisible());
+    EXPECT_EQ(QStringLiteral("Generated Tone C"), card->title());
+    EXPECT_EQ(0, rows->resolved) << "a highlighted export row was resolved while the panel followed it";
+    EXPECT_EQ(0, previews.presses);
+    capture(QStringLiteral("r8fix-browse-info-preview.png"));
+    // PRESS again (the controller's browse_press): the guarded preview of
+    // that row (Mixxx's load resolves it then). The panel stays.
+    r4Pulse("[DeckLabNative]", "browse_press"); settle();
+    EXPECT_EQ(1, previews.presses);
+    EXPECT_TRUE(panelInfo->isVisible());
+    // A touch on PREVIEW previews it too.
+    QTest::mouseClick(infoPreview, Qt::LeftButton); settle();
+    EXPECT_EQ(2, previews.presses);
+    // Another track in the headphones: PREVIEW says so.
+    players->preview = m_pPreview1.get();
+    m_pPreview1->loadFakeTrack(false, 124);
+    const ConfigKey play(QStringLiteral("[PreviewDeck1]"), QStringLiteral("play"));
+    ControlObject::set(play, 1); settle();
+    EXPECT_EQ(QStringLiteral("Another track playing"), infoPreview->detail());
+    EXPECT_EQ(QStringLiteral("Preview"), infoPreview->text());
+    ControlObject::set(play, 0); settle();
+    // Back (the knob's Shift+press, browse_back) closes the panel; the list stays.
+    numarkShiftPress(); settle();
+    EXPECT_FALSE(panelInfo->isVisible());
+    EXPECT_TRUE(table->isVisible());
+    EXPECT_EQ(2, table->selectionModel()->selectedRows().value(0).row());
+    EXPECT_EQ(LegendLevel::Tracks, legend->level());
+    // ✕ and i still close it.
+    panel->browsePress(); settle();
+    ASSERT_TRUE(panelInfo->isVisible());
+    panel->findChild<QPushButton*>(QStringLiteral("decklab-info-close"))->click(); settle();
+    EXPECT_FALSE(panelInfo->isVisible());
+    panel->browsePress(); settle();
+    ASSERT_TRUE(panelInfo->isVisible());
+    QTest::mouseClick(panel->findChild<QPushButton*>(QStringLiteral("decklab-row-info")), Qt::LeftButton); settle();
+    EXPECT_FALSE(panelInfo->isVisible());
+    // A second Back then goes back a level, as before.
+    panel->browseBack(); settle();
+    EXPECT_FALSE(table->isVisible());
+    EXPECT_EQ(2, previews.presses);
+}
+
+// r8-browse-fix: the dock tiles carry key and BPM on row one, right next to
+// (left of) the time left, in white at nearly the time's size; row two
+// keeps the title. A tile ready to load keeps key and BPM left of LOAD.
+// Narrow (four-deck) tiles keep ON AIR and the time, then key and BPM if
+// they fit, else the key. Nothing overlaps or leaves its tile.
+TEST_F(NativeDeckLabRowsTest, DockTilesShowKeyAndBpmOnRowOneByTheTimeLeft) {
+    loadGenerated(1, 122, mixxx::track::io::key::A_MINOR);
+    loadGenerated(2, 128, mixxx::track::io::key::C_MAJOR);
+    loadGenerated(3, 124, mixxx::track::io::key::E_MINOR);
+    ProcessBuffer();
+    ControlObject::set(ConfigKey("[Channel1]", "play"), 1); ProcessBuffer(); QTest::qWait(150);
+    showRows();
+    table->clearSelection(); settle();
+    const auto tile = [this](int slot) {
+        return static_cast<DeckLabDockTile*>(panel->findChild<QPushButton*>(QStringLiteral("decklab-load-%1").arg(slot)));
+    };
+    // Row one's parts, each inside its tile, none over another.
+    const auto checkRowOne = [](DeckLabDockTile* t, const QString& name) {
+        SCOPED_TRACE(name.toStdString());
+        const auto one = t->rowOne();
+        const QRect inside = t->rect();
+        QList<QRectF> parts{one.badge, one.word};
+        if (!one.meta.isNull()) parts << QRectF(one.meta);
+        if (!one.time.isNull()) parts << QRectF(one.time);
+        if (!one.load.isNull()) parts << QRectF(one.load);
+        if (!one.pill.isNull()) parts << one.pill;
+        for (int a = 0; a < parts.size(); ++a) {
+            EXPECT_TRUE(QRectF(inside).contains(parts[a])) << a;
+            for (int b = a + 1; b < parts.size(); ++b) {
+                EXPECT_FALSE(parts[a].intersects(parts[b])) << a << " over " << b;
+            }
+        }
+        // Key and BPM sit on row one (the top half), left of the time or LOAD.
+        if (!one.meta.isNull()) {
+            EXPECT_LT(one.meta.center().y(), t->height() / 2);
+            EXPECT_GE(one.meta.left(), one.word.right());
+            if (!one.time.isNull()) {
+                EXPECT_LE(one.meta.right(), one.time.left());
+                EXPECT_LE(one.time.left() - one.meta.right(), 12) << "right next to the time";
+            }
+            if (!one.pill.isNull()) EXPECT_LE(one.meta.right(), one.pill.left());
+            if (!one.load.isNull()) EXPECT_LE(one.meta.right(), one.load.left());
+        }
+        // Key and BPM, else the key alone: never the BPM without the key.
+        const auto& deck = t->deckState();
+        if (!one.metaText.isEmpty() && !deck.key.isEmpty()) {
+            EXPECT_TRUE(one.metaText == deck.key + QStringLiteral(" · ") + deck.bpm || one.metaText == deck.key)
+                    << one.metaText.toStdString();
+        }
+        return one;
+    };
+    // Two decks: deck 1 on air, deck 2 cued; key · BPM in full by the time.
+    auto* tile1 = tile(1);
+    auto* tile2 = tile(2);
+    ASSERT_TRUE(tile1 && tile2);
+    ASSERT_EQ(decklab::DockWord::OnAir, decklab::dockWord(tile1->deckState()));
+    ASSERT_EQ(decklab::DockWord::Cued, decklab::dockWord(tile2->deckState()));
+    ASSERT_FALSE(tile1->deckState().key.isEmpty());
+    ASSERT_FALSE(tile1->deckState().remaining.isEmpty());
+    for (auto* t : {tile1, tile2}) {
+        const auto one = checkRowOne(t, QStringLiteral("two decks"));
+        EXPECT_FALSE(one.time.isNull()) << "the time left stays";
+        EXPECT_EQ(t->deckState().key + QStringLiteral(" · ") + t->deckState().bpm, one.metaText);
+        EXPECT_EQ(one.time.top(), one.meta.top()) << "one line with the time";
+    }
+    // Row two is the title alone, at the tile's width.
+    {
+        DeckLabPaintedText device;
+        {
+            QPainter painter(&device);
+            tile2->render(&painter);
+        }
+        EXPECT_TRUE(device.texts().contains(QStringLiteral("Generated Tone 128"))) << device.joined().toStdString();
+        EXPECT_TRUE(device.texts().contains(tile2->rowOne().metaText)) << device.joined().toStdString();
+    }
+    capture(QStringLiteral("r8fix-dock-2deck.png"));
+    // A row highlighted: the cued deck shows LOAD; key · BPM stays left of it.
+    table->selectRow(1); settle();
+    EXPECT_FALSE(tile1->loadReady()) << "on air";
+    ASSERT_TRUE(tile2->loadReady());
+    {
+        const auto one = checkRowOne(tile2, QStringLiteral("two decks, ready"));
+        EXPECT_FALSE(one.pill.isNull());
+        EXPECT_EQ(tile2->deckState().key + QStringLiteral(" · ") + tile2->deckState().bpm, one.metaText);
+        checkRowOne(tile1, QStringLiteral("two decks, on air beside a ready tile"));
+    }
+    capture(QStringLiteral("r8fix-dock-2deck-ready.png"));
+    // Four decks: ~195 px tiles. ON AIR and the time stay; key · BPM, else the key.
+    QMetaObject::invokeMethod(panel->findChild<QComboBox*>("decklab-deck-layout"), "activated", Q_ARG(int, 2));
+    settle();
+    table->selectRow(1); settle();
+    ASSERT_TRUE(tile(4)->isVisible());
+    EXPECT_LE(tile(1)->width(), 200);
+    for (int slot = 1; slot <= 4; ++slot) checkRowOne(tile(slot), QStringLiteral("four decks, ready %1").arg(slot));
+    capture(QStringLiteral("r8fix-dock-4deck-ready.png"));
+    table->clearSelection(); settle();
+    for (int slot = 1; slot <= 4; ++slot) {
+        const auto one = checkRowOne(tile(slot), QStringLiteral("four decks %1").arg(slot));
+        if (tile(slot)->deckState().loaded) {
+            EXPECT_FALSE(one.time.isNull()) << "the time left stays on a narrow tile";
+        }
+    }
+    {
+        const auto onAir = tile(1)->rowOne();
+        EXPECT_EQ(decklab::DockWord::OnAir, decklab::dockWord(tile(1)->deckState()));
+        EXPECT_FALSE(onAir.time.isNull());
+    }
+    capture(QStringLiteral("r8fix-dock-4deck.png"));
+    ControlObject::set(ConfigKey("[Channel1]", "play"), 0); ProcessBuffer();
+}
+
+// r8-browse-fix: a narrow tile gives way in order: key · BPM, then the key,
+// then nothing, never the state word or the time; the end-of-track blink
+// still reddens only the time.
+TEST(DeckLabBrowseTest, NarrowDockTilesDropBpmThenKeyButKeepTheTime) {
+    QWidget host;
+    auto* tile = new DeckLabDockTile(QStringLiteral("Load 2"), &host);
+    tile->setDeck(2);
+    tile->pinHeight(DeckLabDeckDock::kBarTile);
+    decklab::DockDeck deck;
+    deck.deck = 2;
+    deck.loaded = true;
+    deck.cue = true;
+    deck.title = QStringLiteral("Generated Tone 128");
+    deck.key = QStringLiteral("11B");
+    deck.bpm = QLocale().toString(128.0, 'f', 1);
+    deck.remaining = QString::fromUtf8("−5:10");
+    tile->setDeckState(deck);
+    host.show();
+    const QString full = deck.key + QStringLiteral(" · ") + deck.bpm;
+    int last = 0; // 0 full, 1 key, 2 nothing
+    for (const int width : {400, 300, 240, 220, 200, 190, 180, 170}) {
+        tile->setFixedWidth(width);
+        QCoreApplication::processEvents();
+        const auto one = tile->rowOne();
+        SCOPED_TRACE(width);
+        EXPECT_FALSE(one.time.isNull()) << "the time stays";
+        const int step = one.metaText == full ? 0 : one.metaText == deck.key ? 1 : 2;
+        if (step == 2) EXPECT_TRUE(one.metaText.isEmpty()) << one.metaText.toStdString();
+        EXPECT_GE(step, last) << "narrower never shows more";
+        last = step;
+        if (!one.meta.isNull()) {
+            EXPECT_GE(one.meta.left(), one.word.right());
+            EXPECT_LE(one.meta.right(), one.time.left());
+        }
+    }
+    EXPECT_GE(last, 1) << "a 170 px tile cannot hold key · BPM by the time";
+    tile->setFixedWidth(400);
+    QCoreApplication::processEvents();
+    EXPECT_EQ(full, tile->rowOne().metaText);
+    // The end-of-track blink: the time turns live red, key · BPM stays white.
+    deck.endWarning = true;
+    tile->setDeckState(deck);
+    tile->setFlash(true);
+    const auto one = tile->rowOne();
+    const QImage image = tile->grab().toImage();
+    const auto reddest = [&image](const QRect& area) {
+        int best = 0;
+        for (int y = area.top(); y <= area.bottom(); ++y) {
+            for (int x = area.left(); x <= area.right(); ++x) {
+                const QColor c = image.pixelColor(x, y);
+                best = std::max(best, c.red() - std::max(c.green(), c.blue()));
+            }
+        }
+        return best;
+    };
+    EXPECT_GT(reddest(one.time.intersected(image.rect())), 80) << "the time blinks red";
+    EXPECT_LT(reddest(one.meta.intersected(image.rect())), 40) << "key and BPM never read as live red";
+}
+
+// r8-browse-fix: a folder list's "#" (Downloads and its folders, Samples:
+// DeckLabFolderTableModel) is only its row number again, so it is not
+// shown by default; a playlist's (History sets, Mixes) stays. The order is
+// the list's own either way. The cover column hugs its 28 px thumbnail.
+TEST_F(NativeDeckLabRowsTest, AFolderListLeavesOutItsRowNumbersAndTheCoverHugsItsThumbnail) {
+    showRows(true, true); // a playlist: its "#" means its order
+    const int position = rows->columnIndexFromSortColumnId(TrackModel::SortColumnId::Position);
+    const int cover = rows->columnIndexFromSortColumnId(TrackModel::SortColumnId::CoverArt);
+    const int title = rows->columnIndexFromSortColumnId(TrackModel::SortColumnId::Title);
+    ASSERT_GE(position, 0);
+    EXPECT_FALSE(table->isColumnHidden(position));
+    EXPECT_EQ(1, table->horizontalHeader()->visualIndex(position)) << "after the cover";
+    QStringList order;
+    for (int row = 0; row < table->model()->rowCount(); ++row) order << table->model()->index(row, title).data().toString();
+    // A folder list (as Browse marks DeckLabFolderTableModel): the same
+    // rows, no "#", the same order.
+    rows->setProperty(decklab::kPositionIsRowNumberProperty, true);
+    table->applyDeckLabLayout(); settle();
+    ASSERT_TRUE(table->isVisible());
+    EXPECT_TRUE(table->isColumnHidden(position)) << "a folder's # is only its row number";
+    QStringList folderOrder;
+    for (int row = 0; row < table->model()->rowCount(); ++row) folderOrder << table->model()->index(row, title).data().toString();
+    EXPECT_EQ(order, folderOrder) << "the folder keeps its own order";
+    for (const auto id : {TrackModel::SortColumnId::Key, TrackModel::SortColumnId::Bpm, TrackModel::SortColumnId::Title,
+                 TrackModel::SortColumnId::Artist, TrackModel::SortColumnId::Duration}) {
+        EXPECT_FALSE(table->isColumnHidden(rows->columnIndexFromSortColumnId(id))) << static_cast<int>(id);
+    }
+    // The cover leads, 28 px in a column only a little wider: the key
+    // follows right after it.
+    EXPECT_EQ(0, table->horizontalHeader()->visualIndex(cover));
+    EXPECT_LE(table->columnWidth(cover), 36);
+    EXPECT_GE(table->columnWidth(cover), 30);
+    const int key = rows->columnIndexFromSortColumnId(TrackModel::SortColumnId::Key);
+    EXPECT_EQ(1, table->horizontalHeader()->visualIndex(key));
+    {
+        // The thumbnail keeps its 28 px in the narrower column.
+        QImage image(table->columnWidth(cover), decklab::kTrackRowHeight, QImage::Format_ARGB32);
+        image.fill(Qt::black);
+        QPainter painter(&image);
+        QStyleOptionViewItem option;
+        option.initFrom(table);
+        option.widget = table;
+        option.rect = image.rect();
+        option.font = table->font();
+        option.state = QStyle::State_Enabled;
+        table->itemDelegateForColumn(cover)->paint(&painter, option, rows->index(0, cover));
+        painter.end();
+        int left = image.width();
+        int right = -1;
+        const int y = image.height() / 2;
+        for (int x = 0; x < image.width(); ++x) {
+            if (image.pixelColor(x, y) != image.pixelColor(0, 0)) {
+                left = std::min(left, x);
+                right = std::max(right, x);
+            }
+        }
+        EXPECT_GE(right - left + 1, 27) << "the thumbnail is 28 px";
+        EXPECT_LE(left, 4) << "no gap before it";
+        EXPECT_GE(right, image.width() - 5) << "no gap after it";
+    }
+    // A "#" the DJ chose in Mixxx's column menu stays shown.
+    rows->setModelSetting(QStringLiteral("decklab_columns"),
+            QStringList{QString::number(static_cast<int>(TrackModel::SortColumnId::Position)),
+                    QString::number(static_cast<int>(TrackModel::SortColumnId::Title))}
+                    .join(QLatin1Char(',')));
+    table->applyDeckLabLayout(); settle();
+    EXPECT_FALSE(table->isColumnHidden(position));
+    rows->setModelSetting(QStringLiteral("decklab_columns"), QString());
+    table->applyDeckLabLayout(); settle();
+    EXPECT_TRUE(table->isColumnHidden(position));
+    table->selectRow(1); settle();
+    capture(QStringLiteral("r8fix-browse-folder-list.png"));
 }

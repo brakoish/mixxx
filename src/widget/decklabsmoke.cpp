@@ -946,32 +946,43 @@ void startDeckLabSmoke(WDeckLab* surface, UserSettingsPointer config) {
                          return selectTrack(surface, "Spiral Steps");
                      }},
                     {"info", 900, [surface, failures] {
-                         // r8-browse: the highlighted row's i opens the track card
-                         // over the list's right side (cover, BPM, key, time).
+                         // r8-browse: the track card over the list's right side
+                         // (cover, BPM, key, time). r8-browse-fix: the knob's
+                         // press opens it on the highlighted row (it does not
+                         // preview), with PREVIEW under the card.
                          if (!surface->findChild<QWidget*>(QStringLiteral("decklab-match-bar"))->isVisible())
                              failures->append(QStringLiteral("Easy Mode engaged on a deck shows no bar"));
-                         clickVisible(surface, QStringLiteral("decklab-row-info"));
+                         surface->browsePress();
                          QCoreApplication::processEvents();
+                         auto* preview = surface->findChild<QWidget*>(QStringLiteral("decklab-info-preview"));
+                         if (!preview || !preview->isVisible()) failures->append(QStringLiteral("The info panel has no PREVIEW"));
+                         if (ControlObject::get(ConfigKey(QStringLiteral("[PreviewDeck1]"), QStringLiteral("play"))) > 0)
+                             failures->append(QStringLiteral("The knob's press previewed instead of opening the info panel"));
                          return surface->findChild<QWidget*>(QStringLiteral("decklab-browse-info"))->isVisible();
                      }},
                     {"previewing", 1400, [surface] {
-                         // r8-browse: ✕ closes the card; ▶ on the row previews it
-                         // in the headphones (the smoke has no sound device), and
-                         // the strip shows above the dock while it plays.
-                         clickVisible(surface, QStringLiteral("decklab-info-close"));
-                         QCoreApplication::processEvents();
-                         if (surface->findChild<QWidget*>(QStringLiteral("decklab-browse-info"))->isVisible()) return false;
-                         clickVisible(surface, QStringLiteral("decklab-preview"));
-                         return true;
+                         // r8-browse-fix: the panel's PREVIEW previews its track
+                         // in the headphones (the smoke has no sound device): it
+                         // reads STOP, and the strip shows above the dock.
+                         clickVisible(surface, QStringLiteral("decklab-info-preview"));
+                         return surface->findChild<QWidget*>(QStringLiteral("decklab-browse-info"))->isVisible();
                      }},
                     {"row-swipe", 700, [surface, failures] {
                          auto* strip = static_cast<DeckLabPreviewStrip*>(surface->findChild<QWidget*>(QStringLiteral("decklab-preview-strip")));
                          if (!strip || !strip->isVisible()) failures->append(QStringLiteral("No preview strip while previewing"));
+                         auto* preview = qobject_cast<QPushButton*>(surface->findChild<QWidget*>(QStringLiteral("decklab-info-preview")));
+                         if (!preview || preview->text() != QStringLiteral("Stop"))
+                             failures->append(QStringLiteral("The info panel's PREVIEW does not read STOP while its track plays"));
                          // ✕ on the strip stops the preview; the strip goes.
                          if (strip && strip->isVisible()) {
                              sendPointer(strip, QEvent::MouseButtonPress, strip->stopRect().center());
                              sendPointer(strip, QEvent::MouseButtonRelease, strip->stopRect().center());
                          }
+                         // Back (the knob's Shift+press) closes the panel; the list stays.
+                         surface->browseBack();
+                         QCoreApplication::processEvents();
+                         if (surface->findChild<QWidget*>(QStringLiteral("decklab-browse-info"))->isVisible())
+                             failures->append(QStringLiteral("Back does not close the info panel"));
                          // r8-browse: a row caught mid-swipe toward the left deck:
                          // the row slides and deck 1's colour and number show.
                          auto* library = surface->findChild<WLibrary*>();
@@ -1297,6 +1308,10 @@ void startDeckLabSmoke(WDeckLab* surface, UserSettingsPointer config) {
                          }
                          if (order != QStringList{QStringLiteral("First Light"), QStringLiteral("Second Wind"), QStringLiteral("Third Wave")})
                              failures->append(QString(QStringLiteral("Playlist folder out of order: ") + order.join(QStringLiteral(", "))));
+                         // r8-browse-fix: a folder's "#" only numbers its rows again: not shown.
+                         const int position = tracks ? tracks->columnIndexFromSortColumnId(TrackModel::SortColumnId::Position) : -1;
+                         if (position >= 0 && !table->isColumnHidden(position))
+                             failures->append(QStringLiteral("A Downloads folder shows its row numbers"));
                          return selectTrack(surface, QStringLiteral("Second Wind"));
                      }},
                     {"settings-easy-mode", 700, [surface, failures] {
