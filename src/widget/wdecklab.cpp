@@ -7410,6 +7410,8 @@ int WDeckLab::showFolderTracks(decklab::FolderList list,
         // The library's own rows, in this order: BPM, key and analysis come
         // from the library, and LOAD, pads and Preview work as anywhere.
         if (!b.folderModel) b.folderModel = new DeckLabFolderTableModel(this, m_library->trackCollectionManager());
+        // r8-browse-fix: a folder's "#" is its row number again: hidden by default.
+        b.folderModel->setProperty(decklab::kPositionIsRowNumberProperty, true);
         rows = b.folderModel->setLocations(locations, key);
         // r7-recent: Recently Added shows each track's day.
         b.folderModel->setProperty(decklab::kDayDividersProperty, list == decklab::FolderList::Recent);
@@ -7455,6 +7457,8 @@ void WDeckLab::openSamples(bool forPad) {
         // the home, to pick from the Library.
         if (m_captureLibrary) m_captureLibrary->flush();
         if (!b.folderModel) b.folderModel = new DeckLabFolderTableModel(this, m_library->trackCollectionManager());
+        // r8-browse-fix: a folder's "#" is its row number again: hidden by default.
+        b.folderModel->setProperty(decklab::kPositionIsRowNumberProperty, true);
         if (b.folderModel->setLocations(files, QStringLiteral("samples")) == 0) {
             showHome(QStringLiteral("samples"));
             if (b.toast) {

@@ -380,7 +380,8 @@ class DeckLabCoverDelegate final : public DeckLabCellDelegate {
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         paintDeckLabRowTint(painter, option, deckLabRowMatch(index, m_keyColumn, m_bpmColumn));
         drawBase(painter, option, index);
-        const int side = std::max(8, std::min({kSide, option.rect.height() - 8, option.rect.width() - 8}));
+        // r8-browse-fix: the column hugs the thumbnail (28 px in 34).
+        const int side = std::max(8, std::min({kSide, option.rect.height() - 8, option.rect.width() - 4}));
         const QRect box(option.rect.left() + (option.rect.width() - side) / 2,
                 option.rect.top() + (option.rect.height() - side) / 2,
                 side,
@@ -851,7 +852,7 @@ int deckLabColumnWidth(TrackModel::SortColumnId id) {
     case TrackModel::SortColumnId::Color:
         return 44;
     case TrackModel::SortColumnId::CoverArt:
-        return 40; // r8-browse: a 28 px thumbnail
+        return 34; // r8-browse: a 28 px thumbnail (r8-browse-fix: and 3 px each side, no gap)
     case TrackModel::SortColumnId::Rating:
         return 96;
     case TrackModel::SortColumnId::DateTimeAdded:
@@ -904,6 +905,12 @@ void WTrackTableView::applyDeckLabLayout() {
     }
     if (columns.isEmpty()) {
         for (const auto id : kDeckLabDefaultColumns) addColumn(id);
+        // r8-browse-fix: a folder's "#" (Downloads and its folders, Samples)
+        // only numbers the rows again: not by default. Its order stays the
+        // list's own; playlists, History sets and Mixes keep their "#".
+        if (model()->property(decklab::kPositionIsRowNumberProperty).toBool()) {
+            columns.removeAll(tracks->columnIndexFromSortColumnId(TrackModel::SortColumnId::Position));
+        }
     }
     // r7-recent: Recently Added (newest first) has no position numbers.
     // r8-browse: and no day column: its days are dividers on the rows

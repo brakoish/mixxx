@@ -233,6 +233,10 @@ QString recentDayLabel(const QDate& day, const QDate& today);
 // first) with this dynamic property set (WTrackTableView's Deck Lab layout).
 // r8-browse: a rule and the day's name on its first row, no column.
 inline constexpr const char* kDayDividersProperty = "decklabDayDividers";
+// r8-browse-fix: a track model whose position column ("#") only numbers its
+// rows again (a folder list: Downloads and its folders, Samples) sets this
+// dynamic property; the Deck Lab layout then leaves "#" out by default.
+inline constexpr const char* kPositionIsRowNumberProperty = "decklabPositionIsRowNumber";
 // r8-browse: a divider's day: the row's (from its model's date added
 // column) when the row above came in on another day, else invalid; the
 // label it shows ("TODAY", "YESTERDAY", "25 OCT") and that label's width.
