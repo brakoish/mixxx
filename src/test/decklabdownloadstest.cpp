@@ -599,6 +599,30 @@ TEST_F(DeckLabDownloadsDbTest, SamplesStayOutOfSongListsButLoadFromSamples) {
     EXPECT_EQ(1, decklab::shownSongCount(internalCollection()->database()));
 }
 
+TEST_F(DeckLabDownloadsDbTest, OpenFolderIncludesNewlyScannedFilesWithoutLosingItsSearchOrOrder) {
+    QTemporaryDir music;
+    const MusicFolder folder(music.path());
+    const auto at = QDateTime::currentDateTime();
+    const QString first = music.filePath(QStringLiteral("New Music/Existing.wav"));
+    const QString second = music.filePath(QStringLiteral("New Music/Arriving.wav"));
+    writeFile(first, at);
+    writeFile(second, at.addSecs(60));
+    addTrack(first, QStringLiteral("Generated Existing"), 128, QStringLiteral("8A"), true);
+    connectLibraryCache();
+    DeckLabFolderTableModel list(nullptr, trackCollectionManager());
+    ASSERT_EQ(1, list.setLocations({second, first}, QStringLiteral("downloads:tracks")));
+    list.search(QStringLiteral("Generated"));
+    addTrack(second, QStringLiteral("Generated Arriving"), 132, QStringLiteral("8A"), true);
+    emit trackCollectionManager()->libraryScanFinished();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return list.rowCount() == 2; }, 2000));
+    EXPECT_EQ((QStringList{second, first}), locations(list));
+    EXPECT_EQ(QStringLiteral("downloads:tracks"), list.listKey());
+    list.search(QStringLiteral("Existing"));
+    emit trackCollectionManager()->libraryScanFinished();
+    QTest::qWait(100);
+    EXPECT_EQ((QStringList{first}), locations(list));
+}
+
 // r7: DOWNLOADS and SAMPLES never show a hidden row, and after a USB merge
 // or rename pass each file's row is found again by its location. A rename
 // takeover gives the DJ's row the address of the row the scan added at the

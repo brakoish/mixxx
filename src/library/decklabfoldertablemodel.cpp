@@ -140,6 +140,11 @@ DeckLabFolderTableModel::DeckLabFolderTableModel(
         QObject* parent, TrackCollectionManager* pTrackCollectionManager)
         : BaseSqlTableModel(parent, pTrackCollectionManager, "mixxx.db.model.decklab_folder"),
           m_viewName(QStringLiteral("decklab_folder_%1").arg(++s_views)) {
+    // Files may have been listed before the scanner added their library IDs.
+    // Rebuild that lookup once the scan's transaction is finished, retaining
+    // the current list, search and order instead of requiring Back/Open.
+    connect(pTrackCollectionManager, &TrackCollectionManager::libraryScanFinished,
+            this, [this] { refreshForMedia(); }, Qt::QueuedConnection);
 }
 
 DeckLabFolderTableModel::~DeckLabFolderTableModel() = default;
