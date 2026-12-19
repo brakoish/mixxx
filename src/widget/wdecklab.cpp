@@ -2902,6 +2902,11 @@ QWidget* WDeckLab::buildEffects() {
     // r4-labfx: Lab FX is one instrument page (widget/decklablabfx.h). This
     // surface only lends it the engine, the deck readout and navigation.
     DeckLabLabFxHost host;
+    host.trackKey = [this](const QString& group) {
+        auto* player = m_players ? m_players->getPlayer(group) : nullptr;
+        const TrackPointer track = player ? player->getLoadedTrack() : TrackPointer();
+        return track ? QString::number(reinterpret_cast<quintptr>(track.get())) + QLatin1Char(':') + track->getLocation() : QString();
+    };
     host.value = [this](const QString& group, const QString& item) { return value(group, item); };
     host.set = [this](const QString& group, const QString& item, double v) { set(group, item, v); };
     host.setParameter = [this](const QString& group, const QString& item, double v) {

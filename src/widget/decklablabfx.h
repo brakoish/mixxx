@@ -20,6 +20,7 @@
 // DeckLabLabFxHost, so the page also runs against a fake in tests and
 // offscreen harnesses.
 
+#include <QList>
 #include <QPointF>
 #include <QPointer>
 #include <QString>
@@ -61,6 +62,8 @@ struct DeckLabLabFxHost {
     // Monotonic milliseconds.
     std::function<qint64()> now;
     std::function<DeckLabLabFxDeck(int deck)> deck;
+    // Opaque loaded-track identity, so a roll never restores a loop onto a replacement track.
+    std::function<QString(const QString& group)> trackKey;
     // 0 Decks, 1 Browse, 2 Sampler.
     std::function<void(int page)> showPage;
 };
@@ -242,6 +245,13 @@ class DeckLabLabFx final : public QWidget {
     QPointF m_finger;
     QStringList m_rollGroups;
     QString m_rollItem;
+    struct RollLoop {
+        QString group;
+        QString track;
+        double start;
+        double end;
+    };
+    QList<RollLoop> m_rollLoops;
     std::array<Unit, 2> m_units{};
     qint64 m_lastTick = -1;
     // Double-tap detection.

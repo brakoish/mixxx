@@ -1925,6 +1925,20 @@ void DeckLabLabFx::startRolls(double size) {
     // Same groups, new size: press the new size first, then let go of the
     // old one, so Mixxx's roll stack keeps rolling without a gap.
     const QStringList groups = m_rollGroups.isEmpty() ? rollGroups() : m_rollGroups;
+    if (m_rollGroups.isEmpty()) {
+        m_rollLoops.clear();
+        if (m_host.value && m_host.trackKey) {
+            for (const QString& group : groups) {
+                const double start = m_host.value(group, QStringLiteral("loop_start_position"));
+                const double end = m_host.value(group, QStringLiteral("loop_end_position"));
+                const QString track = m_host.trackKey(group);
+                if (!track.isEmpty() && m_host.value(group, QStringLiteral("loop_enabled")) > 0 &&
+                        util_isfinite(start) && util_isfinite(end) && start >= 0 && end > start) {
+                    m_rollLoops.append({group, track, start, end});
+                }
+            }
+        }
+    }
     for (const QString& group : groups) {
         m_host.set(group, item, 1);
     }
@@ -1938,11 +1952,28 @@ void DeckLabLabFx::startRolls(double size) {
 }
 
 void DeckLabLabFx::stopRolls() {
+    QStringList stillRolling;
     if (m_host.set) {
         for (const QString& group : std::as_const(m_rollGroups)) {
+            if (m_host.value && m_host.value(group, QStringLiteral("loop_enabled")) > 0) {
+                stillRolling.append(group);
+            }
             m_host.set(group, m_rollItem, 0);
         }
+        // Mixxx's roll restores the previous markers but disables that loop.
+        // An external FX gesture must leave a pre-existing deck loop running.
+        // Respect a manual cancel, a replaced track or changed loop markers.
+        for (const auto& loop : std::as_const(m_rollLoops)) {
+            if (stillRolling.contains(loop.group) && m_host.trackKey &&
+                    m_host.trackKey(loop.group) == loop.track &&
+                    m_host.value(loop.group, QStringLiteral("loop_start_position")) == loop.start &&
+                    m_host.value(loop.group, QStringLiteral("loop_end_position")) == loop.end &&
+                    m_host.value(loop.group, QStringLiteral("loop_enabled")) == 0) {
+                m_host.set(loop.group, QStringLiteral("loop_enabled"), 1);
+            }
+        }
     }
+    m_rollLoops.clear();
     m_rollGroups.clear();
     m_rollItem.clear();
 }
