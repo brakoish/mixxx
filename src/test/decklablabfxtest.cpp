@@ -32,7 +32,13 @@ class DeckLabLabFxTest : public ::testing::Test {
         load(2, 124, false);
         DeckLabLabFxHost host;
         host.value = [this](const QString& g, const QString& i) { return values.value(key(g, i)); };
-        host.set = [this](const QString& g, const QString& i, double v) { values[key(g, i)] = v; };
+        host.set = [this](const QString& g, const QString& i, double v) {
+            values[key(g, i)] = v;
+            if (emulateRollRelease && i.startsWith(QStringLiteral("beatlooproll_")) && v == 0) {
+                values[key(g, "loop_enabled")] = 0; // native roll release disables the regular loop
+            }
+        };
+        host.trackKey = [this](const QString& g) { return tracks.value(g, g + QStringLiteral(":fixture")); };
         host.setParameter = [this](const QString& g, const QString& i, double v) { values[key(g, i)] = v; };
         host.unitReady = [this](int) { return ready; };
         host.now = [this] { return clock; };
@@ -93,6 +99,8 @@ class DeckLabLabFxTest : public ::testing::Test {
     }
 
     QHash<QString, double> values;
+    QHash<QString, QString> tracks;
+    bool emulateRollRelease = false;
     qint64 clock = 10000;
     bool ready = true;
     QList<int> pages;
@@ -335,6 +343,33 @@ TEST_F(DeckLabLabFxTest, RollNeedsAPlayingDeckAndSlidesBetweenSizes) {
     tap("decklab-fx-on");
     EXPECT_EQ(0, get("[Channel1]", "beatlooproll_0.125_activate"));
     EXPECT_FALSE(fx->isWet());
+}
+
+TEST_F(DeckLabLabFxTest, RollRestoresOnlyTheLoopItTemporarilyReplaced) {
+    emulateRollRelease = true;
+    const QString group = QStringLiteral("[Channel1]");
+    values[key(group, "loop_start_position")] = 0;
+    values[key(group, "loop_end_position")] = 1000;
+    values[key(group, "loop_enabled")] = 1;
+    fx->selectEffect(Effect::Roll);
+    tap("decklab-fx-on");
+    tap("decklab-fx-on");
+    EXPECT_EQ(1, get(group, "loop_enabled"));
+    // A track replaced while held owns its own loop state.
+    tap("decklab-fx-on");
+    tracks[group] = QStringLiteral("replacement");
+    tap("decklab-fx-on");
+    EXPECT_EQ(0, get(group, "loop_enabled"));
+    // A DJ's explicit cancel takes precedence over the saved state.
+    values[key(group, "loop_enabled")] = 1;
+    tap("decklab-fx-on");
+    values[key(group, "loop_enabled")] = 0;
+    tap("decklab-fx-on");
+    EXPECT_EQ(0, get(group, "loop_enabled"));
+    // Markers without an active loop must not become an active loop.
+    tap("decklab-fx-on");
+    tap("decklab-fx-on");
+    EXPECT_EQ(0, get(group, "loop_enabled"));
 }
 
 TEST_F(DeckLabLabFxTest, GuiStallReturnsDryLikeTheDspDeadman) {
