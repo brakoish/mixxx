@@ -339,13 +339,7 @@ void DeckLabSystem::onReady(bool ready) {
         if (std::exchange(m_wasReady, true) || !m_utilities->openApp().isEmpty()) {
             askOpenUtility();
         }
-        m_client->call(QStringLiteral("usb.list"), {}, [this](const DeckLabdReply& reply) {
-            if (reply.ok) {
-                m_drives = reply.result.value(QStringLiteral("drives")).toArray();
-                forgetMissingRecordingDrive();
-                emit usbChanged(m_drives);
-            }
-        });
+        refreshUsb();
         m_client->call(QStringLiteral("devices.list"), {}, [this](const DeckLabdReply& reply) {
             if (reply.ok) {
                 m_devices = reply.result;
@@ -376,6 +370,24 @@ void DeckLabSystem::onReady(bool ready) {
     // Screen sleep's policy lives on this connection: a new one needs it again.
     m_screenSleep->setReady(ready);
     emit readyChanged(ready);
+}
+
+void DeckLabSystem::refreshUsb() {
+    m_client->call(QStringLiteral("usb.list"), {}, [this](const DeckLabdReply& reply) {
+        const auto drives = reply.result.value(QStringLiteral("drives"));
+        if (!reply.ok || !drives.isArray()) {
+            return;
+        }
+        const QJsonArray updated = drives.toArray();
+        const bool changed = updated != m_drives;
+        m_drives = updated;
+        forgetMissingRecordingDrive();
+        // Do not rebuild the drive buttons underneath a finger holding Eject
+        // when the refresh only confirms the state already on screen.
+        if (changed) {
+            emit usbChanged(m_drives);
+        }
+    });
 }
 
 void DeckLabSystem::askOpenUtility() {

@@ -1131,7 +1131,7 @@ class StoragePage : public SectionPage {
         render();
         m_poll.start();
         if (m_system) {
-            call(QStringLiteral("usb.list"), {}, [](const DeckLabdReply&) {});
+            m_system->refreshUsb();
         }
     }
     void deactivate() override {
@@ -1246,7 +1246,7 @@ class StoragePage : public SectionPage {
             actions->addWidget(record, 1);
             // Hold to eject (Signature 4). Refused up front, with the reason,
             // if a loaded track lives here or a recording writes to it.
-            auto* eject = new HoldButton(tr("Eject"), panel, QStringLiteral("decklab-drive-eject"), 48);
+            auto* eject = new HoldButton(tr("Hold to eject"), panel, QStringLiteral("decklab-drive-eject"), 48);
             eject->setGate([this, drive] { return m_system ? m_system->ejectRefusal(drive) : QString(); });
             connect(eject, &HoldButton::refused, this, [this](const QString& refusal) { say(refusal, true); });
             connect(eject, &QPushButton::clicked, this, [this, drive] {

@@ -164,6 +164,8 @@ class DeckLabSystem : public QObject {
     QJsonArray usbDrives() const {
         return m_drives;
     }
+    /// Refresh the cached drives, including changes whose hotplug event was missed.
+    void refreshUsb();
     QJsonObject devices() const {
         return m_devices;
     }

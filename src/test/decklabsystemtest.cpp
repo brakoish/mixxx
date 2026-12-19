@@ -1768,6 +1768,43 @@ TEST_F(DeckLabSystemTest, SystemKitUsesBarlowAndAboutNamesTheRealSource) {
     EXPECT_GE(ok->height(), 44);
 }
 
+TEST_F(DeckLabSystemTest, StorageRefreshRecoversAMissedMountEventWithoutRebuildingUnchangedControls) {
+    DeckLabFakeService fake;
+    fake.drives = QJsonArray{QJsonObject{{"id", "6A3F-1C2B"}, {"label", "DJ USB"},
+            {"mount", m_dir.filePath(QStringLiteral("media/6A3F-1C2B"))},
+            {"mounted", false}, {"read_only", true}}};
+    ASSERT_TRUE(fake.listen(socketPath()));
+    DeckLabSystem::Services services;
+    services.config = config();
+    DeckLabSystem system(services, nullptr, socketPath());
+    QWidget host;
+    host.resize(800, 480);
+    auto* page = new DeckLabSystemPage(&host);
+    page->resize(800, 480);
+    page->setSystem(&system);
+    host.show();
+    system.start();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return system.isReady() && system.usbDrives().size() == 1; }, 3000));
+    page->showSection(DeckLabSystemPage::Section::Storage);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return visibleCount(page, QStringLiteral("decklab-drive-record")) == 1; }, 3000));
+    EXPECT_FALSE(visibleButton(page, QStringLiteral("decklab-drive-record"))->isEnabled());
+    auto drive = fake.drives.at(0).toObject();
+    drive.insert(QStringLiteral("mounted"), true);
+    fake.drives = QJsonArray{drive}; // no usb.changed event, as after an external remount
+    page->showSection(DeckLabSystemPage::Section::Home);
+    page->showSection(DeckLabSystemPage::Section::Storage);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return visibleButton(page, QStringLiteral("decklab-drive-record"))->isEnabled(); }, 3000));
+    auto* eject = visibleButton(page, QStringLiteral("decklab-drive-eject"));
+    EXPECT_EQ(QStringLiteral("Hold to eject"), eject->text());
+    QSignalSpy changed(&system, &DeckLabSystem::usbChanged);
+    const auto calls = fake.calls.count(QStringLiteral("usb.list"));
+    system.refreshUsb();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return fake.calls.count(QStringLiteral("usb.list")) > calls; }, 2000));
+    QTest::qWait(100);
+    EXPECT_EQ(0, changed.count());
+    EXPECT_EQ(eject, visibleButton(page, QStringLiteral("decklab-drive-eject")));
+}
+
 TEST_F(DeckLabSystemTest, UseForRecordingsAsksBeforeMakingAReadOnlyDriveWritable) {
     // Generated drives mounted under the test's own temporary folder.
     const QString stick = m_dir.filePath(QStringLiteral("media/6A3F-1C2B"));
