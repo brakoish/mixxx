@@ -4058,12 +4058,32 @@ TEST_F(NativeDeckLabTest, LabFxRollReturnsToAnExistingDeckLoop) {
     ASSERT_TRUE(fx->isOn());
     for (int n = 0; n < 200; ++n) ProcessBuffer(); // longer than the original loop
     ASSERT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "loop_enabled"))) << "roll remains active";
+    // The real audio callback can run as soon as the roll control releases,
+    // before the GUI has a chance to make a second loop_enabled write.
+    // Synchronous buffer pumping only after mouseRelease hid this race.
+    QObject callbackBoundary;
+    int releaseCallbacks = 0;
+    const ConfigKey rollControl("[Channel1]",
+            QStringLiteral("beatlooproll_%1_activate").arg(fx->beatValue()));
+    ASSERT_EQ(1, ControlObject::get(rollControl));
+    const auto connection = QObject::connect(
+            ControlObject::getControl(rollControl),
+            &ControlObject::valueChanged, &callbackBoundary,
+            [this, &releaseCallbacks](double value) {
+                if (value == 0) { ++releaseCallbacks; ProcessBuffer(); }
+            },
+            Qt::DirectConnection);
     QTest::mouseRelease(pad, Qt::LeftButton, {}, pad->rect().center());
+    QObject::disconnect(connection);
+    EXPECT_GT(releaseCallbacks, 0);
     EXPECT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "loop_enabled"))) << "restored on release";
     for (int n = 0; n < 100; ++n) ProcessBuffer();
     EXPECT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "loop_enabled")));
     EXPECT_EQ(start, ControlObject::get(ConfigKey("[Channel1]", "loop_start_position")));
     EXPECT_EQ(end, ControlObject::get(ConfigKey("[Channel1]", "loop_end_position")));
+    const double returnedPosition = m_pChannel1->getEngineBuffer()->getExactPlayPos().toEngineSamplePos();
+    EXPECT_GE(returnedPosition, start);
+    EXPECT_LT(returnedPosition, end) << "an enabled lamp is insufficient: audio must remain inside the loop";
     EXPECT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "play")));
     ControlObject::set(ConfigKey("[Channel1]", "play"), 0);
 }
