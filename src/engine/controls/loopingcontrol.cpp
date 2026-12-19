@@ -107,6 +107,10 @@ LoopingControl::LoopingControl(const QString& group,
     m_pCOLoopEnabled->connectValueChangeRequest(this,
             &LoopingControl::slotLoopEnabledValueChangeRequest,
             Qt::DirectConnection);
+    // Opt-in for an external momentary FX gesture. Controller rolls retain
+    // upstream behaviour unless their caller explicitly owns this request.
+    m_pCOLoopRollPreserve = new ControlObject(ConfigKey(group, "beatlooproll_preserve_loop"));
+    m_pCOLoopRollPreserve->set(0);
 
     m_pCOLoopStartPosition =
             new ControlObject(ConfigKey(group, "loop_start_position"));
@@ -258,6 +262,7 @@ LoopingControl::~LoopingControl() {
     delete m_pReloopToggleButton;
     delete m_pReloopAndStopButton;
     delete m_pCOLoopEnabled;
+    delete m_pCOLoopRollPreserve;
     delete m_pCOLoopStartPosition;
     delete m_pCOLoopEndPosition;
     delete m_pCOLoopScale;
@@ -1225,6 +1230,7 @@ void LoopingControl::setLoopingEnabled(bool enabled) {
 }
 
 void LoopingControl::trackLoaded(TrackPointer pNewTrack) {
+    m_pCOLoopRollPreserve->set(0);
     m_pTrack = pNewTrack;
     mixxx::BeatsPointer pBeats;
     if (pNewTrack) {
@@ -1293,6 +1299,8 @@ void LoopingControl::slotBeatLoopDeactivate(BeatLoopingControl* pBeatLoopControl
 }
 
 void LoopingControl::slotBeatLoopDeactivateRoll(BeatLoopingControl* pBeatLoopControl) {
+    const bool preserveLoop = m_pCOLoopRollPreserve->toBool() &&
+            m_bLoopRollActive && m_bLoopingEnabled;
     pBeatLoopControl->deactivate();
     const double size = pBeatLoopControl->getSize();
     // clang-tidy wants auto to be auto* because QStack inherits from QVector
@@ -1310,9 +1318,9 @@ void LoopingControl::slotBeatLoopDeactivateRoll(BeatLoopingControl* pBeatLoopCon
 
     // Make sure slip mode is not turned off if it was turned on
     // by something that was not a rolling beatloop.
-    if (m_bLoopRollActive && m_activeLoopRolls.empty()) {
+    const bool disableSlip = m_bLoopRollActive && m_activeLoopRolls.empty();
+    if (disableSlip) {
         setLoopingEnabled(false);
-        m_pSlipEnabled->set(0);
         m_bLoopRollActive = false;
     }
 
@@ -1321,7 +1329,12 @@ void LoopingControl::slotBeatLoopDeactivateRoll(BeatLoopingControl* pBeatLoopCon
     if (!m_activeLoopRolls.empty()) {
         slotBeatLoop(m_activeLoopRolls.top(), m_bLoopRollActive, true);
     } else {
-        restoreLoopInfo();
+        restoreLoopInfo(preserveLoop);
+    }
+    // Publish slip-off only after the restored loop is ready. Otherwise the
+    // audio callback can seek beyond its bounds between two GUI writes.
+    if (disableSlip) {
+        m_pSlipEnabled->set(0);
     }
 }
 
@@ -1343,14 +1356,17 @@ void LoopingControl::storeLoopInfo() {
     }
 }
 
-void LoopingControl::restoreLoopInfo() {
+void LoopingControl::restoreLoopInfo(bool enable) {
     if (m_bLoopRollActive || !m_activeLoopRolls.empty()) {
         return;
     }
 
     LoopInfo prevLoopInfo = m_prevLoopInfo.getValue();
     if (prevLoopInfo.startPosition.isValid() && prevLoopInfo.endPosition.isValid()) {
-        setLoop(prevLoopInfo.startPosition, prevLoopInfo.endPosition, false);
+        setLoop(prevLoopInfo.startPosition, prevLoopInfo.endPosition, enable);
+        if (enable) {
+            m_bLoopWasEnabledBeforeSlipEnable = true;
+        }
         m_prevLoopInfo.setValue(LoopInfo{});
     } else {
         // This may happen when there was no loop set when we activated the

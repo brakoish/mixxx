@@ -2,6 +2,7 @@
 #include "widget/decklablabfx.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QMouseEvent>
@@ -1932,10 +1933,17 @@ void DeckLabLabFx::startRolls(double size) {
                 const double start = m_host.value(group, QStringLiteral("loop_start_position"));
                 const double end = m_host.value(group, QStringLiteral("loop_end_position"));
                 const QString track = m_host.trackKey(group);
+                if (qEnvironmentVariableIntValue("DECKLAB_PERF_LOG") > 0) {
+                    qInfo() << "DECKLAB_ROLL snapshot" << group << "track" << !track.isEmpty()
+                            << "enabled" << m_host.value(group, QStringLiteral("loop_enabled"))
+                            << "start" << start << "end" << end;
+                }
                 if (!track.isEmpty() && m_host.value(group, QStringLiteral("loop_enabled")) > 0 &&
                         util_isfinite(start) && util_isfinite(end) && start >= 0 && end > start) {
                     m_rollLoops.append({group, track, start, end});
                 }
+                m_host.set(group, QStringLiteral("beatlooproll_preserve_loop"),
+                        !m_rollLoops.isEmpty() && m_rollLoops.back().group == group ? 1 : 0);
             }
         }
     }
@@ -1957,8 +1965,15 @@ void DeckLabLabFx::stopRolls() {
         for (const QString& group : std::as_const(m_rollGroups)) {
             if (m_host.value && m_host.value(group, QStringLiteral("loop_enabled")) > 0) {
                 stillRolling.append(group);
+            } else {
+                m_host.set(group, QStringLiteral("beatlooproll_preserve_loop"), 0);
             }
             m_host.set(group, m_rollItem, 0);
+            m_host.set(group, QStringLiteral("beatlooproll_preserve_loop"), 0);
+            if (qEnvironmentVariableIntValue("DECKLAB_PERF_LOG") > 0) {
+                qInfo() << "DECKLAB_ROLL released" << group << "saved" << m_rollLoops.size()
+                        << "enabled" << m_host.value(group, QStringLiteral("loop_enabled"));
+            }
         }
         // Mixxx's roll restores the previous markers but disables that loop.
         // An external FX gesture must leave a pre-existing deck loop running.

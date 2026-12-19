@@ -165,7 +165,7 @@ class LoopingControl : public EngineControl {
     void setLoopOutToCurrentPosition();
 
     void storeLoopInfo();
-    void restoreLoopInfo();
+    void restoreLoopInfo(bool enable = false);
 
     void clearActiveBeatLoop();
     void clearLoopInfoAndControls();
@@ -207,6 +207,7 @@ class LoopingControl : public EngineControl {
     ControlObject* m_pCOLoopStartPosition;
     ControlObject* m_pCOLoopEndPosition;
     ControlObject* m_pCOLoopEnabled;
+    ControlObject* m_pCOLoopRollPreserve;
     ControlPushButton* m_pCOLoopAnchor;
     ControlPushButton* m_pLoopInButton;
     ControlPushButton* m_pLoopInGotoButton;
