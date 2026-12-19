@@ -4057,7 +4057,9 @@ TEST_F(NativeDeckLabTest, LabFxRollReturnsToAnExistingDeckLoop) {
     QTest::mousePress(pad, Qt::LeftButton, {}, pad->rect().center());
     ASSERT_TRUE(fx->isOn());
     for (int n = 0; n < 200; ++n) ProcessBuffer(); // longer than the original loop
+    ASSERT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "loop_enabled"))) << "roll remains active";
     QTest::mouseRelease(pad, Qt::LeftButton, {}, pad->rect().center());
+    EXPECT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "loop_enabled"))) << "restored on release";
     for (int n = 0; n < 100; ++n) ProcessBuffer();
     EXPECT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "loop_enabled")));
     EXPECT_EQ(start, ControlObject::get(ConfigKey("[Channel1]", "loop_start_position")));
