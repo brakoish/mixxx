@@ -150,7 +150,7 @@
     "src/widget/decklablabfx.cpp": "cdf93aaaa40916644a90eab0babda7aefff1503645d0f05f0ff101eb769a349f",
     "src/test/decklablabfxtest.cpp": "92d8283fbad51ca73bfa404570bcfb119b5bbbe9174df124ed965a6914c0493e",
     "src/test/decklabpadstest.cpp": "6a4a5cda42cc2554a8173802aeed6ad9627d5e19c87f9e40a3b1c1fb71db6289",
-    "src/widget/decklabpads.cpp": "30da5034949f90f8cd3226b5b101cc088170b325a95ec36c790a4cf03a55aaee"
+    "src/widget/decklabpads.cpp": "84f5f1ac1e48f0a421c73e0cda29b2cda202c3c40f2d718b4fc6f8c5ff06877b"
   },
   "input_hash_format": "sha256 of UTF-8 source bytes with CRLF normalized to LF"
 }

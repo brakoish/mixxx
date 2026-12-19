@@ -584,7 +584,7 @@ void DeckLabPadBlock::padPressed(int index) {
         // legitimately put a cue before the first sample of the file.
         const bool set = std::isfinite(position) && position != -1.0;
         if ((m_state.cues[index] >= 0) == set) {
-            pulse(base + (position >= 0 ? QStringLiteral("goto") : QStringLiteral("set")));
+            pulse(base + (set ? QStringLiteral("goto") : QStringLiteral("set")));
         }
         break;
     }
