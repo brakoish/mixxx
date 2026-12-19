@@ -34,7 +34,8 @@ class DeckLabLabFxTest : public ::testing::Test {
         host.value = [this](const QString& g, const QString& i) { return values.value(key(g, i)); };
         host.set = [this](const QString& g, const QString& i, double v) {
             values[key(g, i)] = v;
-            if (emulateRollRelease && i.startsWith(QStringLiteral("beatlooproll_")) && v == 0) {
+            if (emulateRollRelease && i.startsWith(QStringLiteral("beatlooproll_")) &&
+                    i.endsWith(QStringLiteral("_activate")) && v == 0) {
                 values[key(g, "loop_enabled")] = 0; // native roll release disables the regular loop
             }
         };
@@ -353,7 +354,9 @@ TEST_F(DeckLabLabFxTest, RollRestoresOnlyTheLoopItTemporarilyReplaced) {
     values[key(group, "loop_enabled")] = 1;
     fx->selectEffect(Effect::Roll);
     tap("decklab-fx-on");
+    EXPECT_EQ(1, get(group, "beatlooproll_preserve_loop"));
     tap("decklab-fx-on");
+    EXPECT_EQ(0, get(group, "beatlooproll_preserve_loop"));
     EXPECT_EQ(1, get(group, "loop_enabled"));
     // A track replaced while held owns its own loop state.
     tap("decklab-fx-on");

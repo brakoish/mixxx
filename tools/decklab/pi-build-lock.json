@@ -147,7 +147,8 @@
     "tools/decklab/test_dsp.py": "b496a2f0310cf8c3d1350cb651830a9d11c1978e66c98b74b4308f17744bb1e4",
     "src/engine/controls/loopingcontrol.cpp": "a4dea947021b46d79b0bfb6228c5da4d56a908964813c6b2b4fe99b4985c964c",
     "src/engine/controls/loopingcontrol.h": "6c9f9c9c1a0d44502946e735c42c5e586af4e81cd5e3c35fb13c7fe6576ca316",
-    "src/widget/decklablabfx.cpp": "01e3989ad91ea337b4d98c22c587355531ef63b68b53995dc6857880b1e8413c"
+    "src/widget/decklablabfx.cpp": "01e3989ad91ea337b4d98c22c587355531ef63b68b53995dc6857880b1e8413c",
+    "src/test/decklablabfxtest.cpp": "bb83324b9f65bb13b276a5ce2ad50e6aa81b5b43fa5683aae23df3bffe919ca3"
   },
   "input_hash_format": "sha256 of UTF-8 source bytes with CRLF normalized to LF"
 }
