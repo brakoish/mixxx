@@ -4039,6 +4039,33 @@ TEST_F(NativeDeckLabTest, RollPadsRequireAPlayingDeck) {
     ControlObject::set(ConfigKey("[Channel1]", "play"), 0); QCoreApplication::processEvents();
 }
 
+TEST_F(NativeDeckLabTest, LabFxRollReturnsToAnExistingDeckLoop) {
+    m_pEffectsManager->setup(); m_pEffectsManager->ensureDeckLabEffects();
+    m_pEngineMixer->prepareAudio(mixxx::audio::SampleRate(44100));
+    loadGenerated(1, 128); ProcessBuffer(); settle();
+    ControlObject::set(ConfigKey("[Channel1]", "play"), 1);
+    ControlObject::set(ConfigKey("[Channel1]", "beatloop_4_activate"), 1);
+    ControlObject::set(ConfigKey("[Channel1]", "beatloop_4_activate"), 0);
+    ProcessBuffer(); settle();
+    ASSERT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "loop_enabled")));
+    const double start = ControlObject::get(ConfigKey("[Channel1]", "loop_start_position"));
+    const double end = ControlObject::get(ConfigKey("[Channel1]", "loop_end_position"));
+    panel->selectPage(3); settle();
+    auto* fx = panel->findChild<DeckLabLabFx*>("decklab-labfx"); ASSERT_NE(nullptr, fx);
+    fx->selectEffect(DeckLabLabFx::Effect::Roll);
+    auto* pad = fx->pad(); ASSERT_NE(nullptr, pad);
+    QTest::mousePress(pad, Qt::LeftButton, {}, pad->rect().center());
+    ASSERT_TRUE(fx->isOn());
+    for (int n = 0; n < 200; ++n) ProcessBuffer(); // longer than the original loop
+    QTest::mouseRelease(pad, Qt::LeftButton, {}, pad->rect().center());
+    for (int n = 0; n < 100; ++n) ProcessBuffer();
+    EXPECT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "loop_enabled")));
+    EXPECT_EQ(start, ControlObject::get(ConfigKey("[Channel1]", "loop_start_position")));
+    EXPECT_EQ(end, ControlObject::get(ConfigKey("[Channel1]", "loop_end_position")));
+    EXPECT_EQ(1, ControlObject::get(ConfigKey("[Channel1]", "play")));
+    ControlObject::set(ConfigKey("[Channel1]", "play"), 0);
+}
+
 // qw-perf: one lamp language. Lit states are a #F2F4F7 fill with dark text
 // (Play lights green), never a 1 px outline.
 TEST_F(NativeDeckLabTest, OnStatesAreFilledLampsNotOutlines) {
