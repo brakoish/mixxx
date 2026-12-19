@@ -148,7 +148,8 @@
     "src/engine/controls/loopingcontrol.cpp": "a4dea947021b46d79b0bfb6228c5da4d56a908964813c6b2b4fe99b4985c964c",
     "src/engine/controls/loopingcontrol.h": "6c9f9c9c1a0d44502946e735c42c5e586af4e81cd5e3c35fb13c7fe6576ca316",
     "src/widget/decklablabfx.cpp": "01e3989ad91ea337b4d98c22c587355531ef63b68b53995dc6857880b1e8413c",
-    "src/test/decklablabfxtest.cpp": "bb83324b9f65bb13b276a5ce2ad50e6aa81b5b43fa5683aae23df3bffe919ca3"
+    "src/test/decklablabfxtest.cpp": "92d8283fbad51ca73bfa404570bcfb119b5bbbe9174df124ed965a6914c0493e",
+    "src/test/decklabpadstest.cpp": "6a4a5cda42cc2554a8173802aeed6ad9627d5e19c87f9e40a3b1c1fb71db6289"
   },
   "input_hash_format": "sha256 of UTF-8 source bytes with CRLF normalized to LF"
 }

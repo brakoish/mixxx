@@ -143,6 +143,17 @@ TEST_F(DeckLabPadsTest, CuePadsFireOnTouchDownWithRoundThreeGuards) {
     EXPECT_TRUE(block->modeKey(Mode::Loop)->isEnabled()) << "modes still switch";
 }
 
+TEST_F(DeckLabPadsTest, PreRollCueJumpsInsteadOfBeingTreatedAsEmpty) {
+    auto state = loaded(1);
+    state.cues[0] = 0xe53935;
+    block->setDeckState(state);
+    host.values.insert(QStringLiteral("1/hotcue_1_position"), -1024);
+    press(block->pad(0));
+    release(block->pad(0));
+    EXPECT_EQ((QStringList{QStringLiteral("1/hotcue_1_goto=1"),
+                      QStringLiteral("1/hotcue_1_goto=0")}), host.writes);
+}
+
 TEST_F(DeckLabPadsTest, LoopModeTogglesLengthsAndLightsTheActiveOne) {
     press(block->modeKey(Mode::Loop));
     ASSERT_EQ(Mode::Loop, block->mode());

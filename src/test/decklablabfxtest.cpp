@@ -375,6 +375,20 @@ TEST_F(DeckLabLabFxTest, RollRestoresOnlyTheLoopItTemporarilyReplaced) {
     EXPECT_EQ(0, get(group, "loop_enabled"));
 }
 
+TEST_F(DeckLabLabFxTest, RollPreservesAPreRollLoop) {
+    emulateRollRelease = true;
+    const QString group = QStringLiteral("[Channel1]");
+    values[key(group, "loop_start_position")] = -1024;
+    values[key(group, "loop_end_position")] = 165375;
+    values[key(group, "loop_enabled")] = 1;
+    fx->selectEffect(Effect::Roll);
+    tap("decklab-fx-on");
+    EXPECT_EQ(1, get(group, "beatlooproll_preserve_loop"));
+    tap("decklab-fx-on");
+    EXPECT_EQ(1, get(group, "loop_enabled"));
+    EXPECT_EQ(0, get(group, "beatlooproll_preserve_loop"));
+}
+
 TEST_F(DeckLabLabFxTest, GuiStallReturnsDryLikeTheDspDeadman) {
     tap("decklab-fx-on");
     ticks(3);
