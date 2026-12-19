@@ -1864,6 +1864,34 @@ TEST_F(DeckLabSystemTest, UseForRecordingsAsksBeforeMakingAReadOnlyDriveWritable
     }, 2000));
 }
 
+TEST_F(DeckLabSystemTest, StorageRecordingAccessibleActionTracksTheActualRecorder) {
+    ControlObject recording(ConfigKey(QStringLiteral("[Recording]"), QStringLiteral("status")));
+    DeckLabFakeService fake;
+    ASSERT_TRUE(fake.listen(socketPath()));
+    DeckLabSystem::Services services;
+    services.config = config();
+    DeckLabSystem system(services, nullptr, socketPath());
+    QWidget host;
+    host.resize(800, 480);
+    auto* page = new DeckLabSystemPage(&host);
+    page->resize(800, 480);
+    page->setSystem(&system);
+    host.show();
+    system.start();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return system.isReady(); }, 3000));
+    page->showSection(DeckLabSystemPage::Section::Storage);
+    auto* action = visibleButton(page, QStringLiteral("decklab-recording-toggle"));
+    ASSERT_NE(nullptr, action);
+    EXPECT_EQ(QStringLiteral("Start recording"), action->text());
+    recording.set(2);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return action->text() == QStringLiteral("Stop recording"); }, 1500));
+    EXPECT_EQ(action->text(), action->accessibleName());
+    EXPECT_TRUE(action->isEnabled());
+    recording.set(0);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return action->text() == QStringLiteral("Start recording"); }, 1500));
+    EXPECT_EQ(action->text(), action->accessibleName());
+}
+
 TEST_F(DeckLabSystemTest, BluetoothRowTapOpensDetailsAndOnlyTheButtonActs) {
     DeckLabFakeService fake;
     ASSERT_TRUE(fake.listen(socketPath()));

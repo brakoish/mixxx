@@ -1171,6 +1171,7 @@ class StoragePage : public SectionPage {
             }
         }
         m_record->setText(recording ? tr("Stop recording") : tr("Start recording"));
+        m_record->setAccessibleName(m_record->text());
         m_record->setEnabled(recording || onUsb);
         m_recordingTarget->setText(recording ? tr("Recording to %1").arg(directory)
                         : onUsb            ? tr("Saves WAV files to %1").arg(directory)
