@@ -1939,7 +1939,8 @@ void DeckLabLabFx::startRolls(double size) {
                             << "start" << start << "end" << end;
                 }
                 if (!track.isEmpty() && m_host.value(group, QStringLiteral("loop_enabled")) > 0 &&
-                        util_isfinite(start) && util_isfinite(end) && start >= 0 && end > start) {
+                        util_isfinite(start) && util_isfinite(end) &&
+                        start != -1.0 && end != -1.0 && end > start) {
                     m_rollLoops.append({group, track, start, end});
                 }
                 m_host.set(group, QStringLiteral("beatlooproll_preserve_loop"),

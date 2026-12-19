@@ -1799,7 +1799,8 @@ void WDeckLab::refreshPads(int deck, bool card) {
     state.loaded = d.loaded->get() > 0;
     state.playing = d.play->get() > 0;
     for (int cue = 0; cue < 8; ++cue) {
-        const bool set = d.cuePosition[cue]->get() >= 0;
+        const double position = d.cuePosition[cue]->get();
+        const bool set = util_isfinite(position) && position != -1.0;
         const bool loop = set && int(d.cueType[cue]->get()) == int(mixxx::CueType::Loop);
         const int color = int(d.cueColor[cue]->get());
         state.cues[cue] = !set ? -1 : (qint64(loop) << 32) | (color >= 0 && color <= 0xffffff ? color : 0x555555);

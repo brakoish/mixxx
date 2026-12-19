@@ -580,7 +580,10 @@ void DeckLabPadBlock::padPressed(int index) {
         // engine; otherwise the pad was stale and only refreshes.
         const QString base = QStringLiteral("hotcue_%1_").arg(index + 1);
         const double position = m_host.read ? m_host.read(deck, base + QStringLiteral("position")) : -1;
-        if ((m_state.cues[index] >= 0) == (position >= 0)) {
+        // -1 alone means unset in Mixxx's control API. Quantization may
+        // legitimately put a cue before the first sample of the file.
+        const bool set = std::isfinite(position) && position != -1.0;
+        if ((m_state.cues[index] >= 0) == set) {
             pulse(base + (position >= 0 ? QStringLiteral("goto") : QStringLiteral("set")));
         }
         break;
