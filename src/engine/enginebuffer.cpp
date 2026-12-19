@@ -1392,7 +1392,15 @@ void EngineBuffer::processSlip(std::size_t bufferSize) {
             m_slipPos = m_playPos;
             m_dSlipRate = m_rate_old;
         } else {
-            // TODO(owen) assuming that looping will get canceled properly
+            // Lab FX may restore a regular loop as its roll ends. Slip time
+            // has continued beyond that loop: preserve its musical phase
+            // inside the restored bounds before seeking, otherwise that seek
+            // disables the loop again (and can run into end of track).
+            if (m_pLoopingControl->isLoopingEnabled() &&
+                    m_pLoopingControl->loopWasEnabledBeforeSlipEnable() &&
+                    !m_pLoopingControl->isLoopRollActive()) {
+                m_slipPos = m_pLoopingControl->adjustedPositionForCurrentLoop(m_slipPos, m_dSlipRate < 0);
+            }
             seekExact(m_slipPos.toNearestFrameBoundary());
             m_slipPos = mixxx::audio::kStartFramePos;
         }
