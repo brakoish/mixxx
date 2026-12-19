@@ -1793,7 +1793,10 @@ TEST_F(DeckLabSystemTest, StorageRefreshRecoversAMissedMountEventWithoutRebuildi
     fake.drives = QJsonArray{drive}; // no usb.changed event, as after an external remount
     page->showSection(DeckLabSystemPage::Section::Home);
     page->showSection(DeckLabSystemPage::Section::Storage);
-    ASSERT_TRUE(QTest::qWaitFor([&] { return visibleButton(page, QStringLiteral("decklab-drive-record"))->isEnabled(); }, 3000));
+    ASSERT_TRUE(QTest::qWaitFor([&] {
+        auto* record = visibleButton(page, QStringLiteral("decklab-drive-record"));
+        return record && record->isEnabled();
+    }, 3000));
     auto* eject = visibleButton(page, QStringLiteral("decklab-drive-eject"));
     EXPECT_EQ(QStringLiteral("Hold to eject"), eject->text());
     QSignalSpy changed(&system, &DeckLabSystem::usbChanged);
